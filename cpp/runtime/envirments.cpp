@@ -1,4 +1,5 @@
 #include "envirments.hpp"
+#include "values.hpp"
 
 using namespace fling;
 using namespace fling::runtime;
@@ -46,6 +47,42 @@ void envirment::setupStandardEnvironment(Environment& env)
         }),
         true
     );
+
+#ifndef FLING_NOSTD
+  
+    // C++ Coded Fling STD
+    //
+    
+    env.declareVar("loadlib", fling::runtime::RuntimeVal::NativeFN(
+          [](const std::vector<RuntimeVal>& args,
+            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
+             native_open(args[0].toString().c_str());
+             return RuntimeVal::Null();
+          }),
+        true
+    );
+
+    env.declareVar("runlibfunc", fling::runtime::RuntimeVal::NativeFN(
+          [](const std::vector<RuntimeVal>& args,
+            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
+             native_symbol(args[0].toString().c_str(), args[1].toString().c_str());
+              return RuntimeVal::Null();
+          }),
+        true
+    );
+
+
+    env.declareVar("testarg", fling::runtime::RuntimeVal::NativeFN(
+          [](const std::vector<RuntimeVal>& args,
+            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
+          std::cout << args[0].toString() << "\n";
+           return RuntimeVal::Null();
+          }),
+        true
+    );
+
+
+#endif
 }
 
 // Function to declare a New Variable

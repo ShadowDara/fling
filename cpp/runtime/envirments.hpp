@@ -11,6 +11,11 @@
 
 #include "values.hpp"
 
+#include "../settings.hpp"
+
+#ifndef FLING_NOSTD
+    #include "cxxstd/dllloader.hpp"
+#endif
 
 namespace fling::runtime::envirment {
     class Environment;  // Forward Declaration der Klasse
