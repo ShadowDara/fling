@@ -7,7 +7,7 @@ std::string fling::ast::toString(NodeType type)
     {
     case NodeType::Program: return "Program";
     case NodeType::VarDeclaration: return "VarDeclaration";
-    case NodeType::FunctionDeckaration: return "FunctionDeckaration";
+    case NodeType::FunctionDeckaration: return "FunctionDeclaration";
     case NodeType::IfStatement: return "IfStatement";
     case NodeType::WhileStatement: return "WhileStatement";
 
