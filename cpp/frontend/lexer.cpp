@@ -12,7 +12,9 @@ namespace fling
             switch (type)
             {
             case TokenType::Number:
+            {
                 return "Number";
+            }
             case TokenType::Identifier:
                 return "Identifier";
             case TokenType::Equals:
@@ -216,7 +218,7 @@ namespace fling
 					// += Operator
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
-                        tokens.push_back(token("+=", TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token("+=", TokenType::CompundEquals, line, column));
                         i += 2;
                     }
                     else
@@ -232,7 +234,7 @@ namespace fling
                     // -= Operator
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
-                        tokens.push_back(token("-=", TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token("-=", TokenType::CompundEquals, line, column));
                         i += 2;
                     }
                     else
@@ -248,7 +250,7 @@ namespace fling
 					// *= Operator
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
-                        tokens.push_back(token("*=", TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token("*=", TokenType::CompundEquals, line, column));
                         i += 2;
                     }
                     else
@@ -297,7 +299,7 @@ namespace fling
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
 						// /= Operator
-                        tokens.push_back(token("/=", TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token("/=", TokenType::CompundEquals, line, column));
                         i += 2;
                     }
                     else
@@ -311,9 +313,18 @@ namespace fling
 
                 // Modulo Operator
                 case '%':
-                    tokens.push_back(token(std::string(1, current),
-                        TokenType::BinaryOperator, line, column));
-                    i++;
+                    if (i + 1 < src.size() && src[i + 1] == '=')
+                    {
+                        // %= Operator
+                        tokens.push_back(token("%=", TokenType::CompundEquals, line, column));
+                        i += 2;
+                    }
+                    else
+                    {
+                        tokens.push_back(token(std::string(1, current),
+                            TokenType::BinaryOperator, line, column));
+                        i++;
+                    }
                     break;
                 
                 // Smaller

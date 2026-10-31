@@ -76,31 +76,42 @@ namespace fling
         {
             switch (this->at().type)
             {
-            // Let
+                // Let
             case (lexer::TokenType::Let):
+            {
                 return parse_var_declaration();
+            }
 
             // Const
             case (lexer::TokenType::Const):
+            {
                 return parse_var_declaration();
-            
+            }
+
             // If
             case (lexer::TokenType::If):
+            {
                 return parse_if_statement();
-            
+            }
+
             // While
             case (lexer::TokenType::While):
+            {
                 return parse_while_statement();
+            }
 
             // Function
             case (lexer::TokenType::Fn):
+            {
                 return parse_fn_declaration();
+            }
 
             // Default
             default:
-                // For now, we only parse expressions (identifiers / literals)
+            {    // For now, we only parse expressions (identifiers / literals)
                 // and wrap them as statements.
                 return parse_expr();
+            }
             }
         }
 
@@ -108,11 +119,15 @@ namespace fling
         std::unique_ptr<fling::ast::Stmt> Parser::parse_stmt_block()
         {
             auto block = std::make_unique<fling::ast::Program>();
+            
             while (this->at().type != lexer::TokenType::CloseCurlyBrace && this->at().type != lexer::TokenType::Eof)
             {
                 block->body.push_back(this->parse_stmt());
+            
             }
+            
             this->expect(lexer::TokenType::CloseCurlyBrace, "Block muss mit '}' geschlossen werden");
+            
             return block;
         }
 
@@ -324,7 +339,7 @@ namespace fling
         {
             auto left = this->parse_logical_expr();
 
-
+			// Normal Assignment: a = b
             if (this->at().type == lexer::TokenType::Equals)
             {
                 this->eat(); // eat the equals token
@@ -333,6 +348,44 @@ namespace fling
                 assignExpr->assignme = std::move(left); // copy left expression
                 assignExpr->value = std::move(right);
                 return assignExpr;
+            }
+
+			// Compound Assignment: a += b, a -= b, a *= b, a /= b, a %= b
+            if (this->at().type == lexer::TokenType::CompundEquals)
+            {
+                auto token = this->eat();
+				auto right = this->parse_assignment_expr();
+                auto assignExpr = std::make_unique<ast::AssignmentExpr>();
+                assignExpr->assignme = std::move(left); // copy left expression
+				assignExpr->value = std::move(right);
+				
+                if (token.value == "+=")
+                {
+                    assignExpr->op = ast::AssignmentOperator::PlusEquals;
+                }
+                else if (token.value == "-=")
+                {
+                    assignExpr->op = ast::AssignmentOperator::MinusEquals;
+                }
+                else if (token.value == "*=")
+                {
+                    assignExpr->op = ast::AssignmentOperator::MultiplyEquals;
+                }
+                else if (token.value == "/=")
+                {
+                    assignExpr->op = ast::AssignmentOperator::DivideEquals;
+                }
+                else if (token.value == "%=")
+                {
+					assignExpr->op = ast::AssignmentOperator::ModuloEquals;
+                }
+                else
+                {
+					assert(false && "Unknown compound assignment operator");
+                    return nullptr;
+                }
+
+				return assignExpr;
             }
 
             return left;

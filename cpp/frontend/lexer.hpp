@@ -35,6 +35,7 @@ namespace fling
 
             Semicolon, // ;
             Equals, // =
+			CompundEquals, // +=, -=, *=, /=, %=
 
             Comma,   // ,
             Colon,   // :

@@ -108,6 +108,16 @@ namespace fling
             UnaryExpr,
         };
 
+        enum class AssignmentOperator
+        {
+            Equals,
+            PlusEquals,
+            MinusEquals,
+            MultiplyEquals,
+            DivideEquals,
+            ModuloEquals,
+		};
+
         // Nodetype toString
         std::string toString(NodeType type);
 
@@ -207,6 +217,7 @@ namespace fling
         {
             std::unique_ptr<ast::Expr> assignme;
             std::unique_ptr<ast::Expr> value;
+			AssignmentOperator op = AssignmentOperator::Equals;
 
             AssignmentExpr() : Expr(NodeType::AssignmentExpr) {}
             AssignmentExpr(AssignmentExpr &&) = default;

@@ -4,6 +4,47 @@ using namespace fling;
 using namespace fling::runtime;
 using namespace fling::util;
 
+namespace
+{
+    RuntimeVal evaluate_arithmetic_values(
+        const RuntimeVal& lhs,
+        const RuntimeVal& rhs,
+        const std::string& calculation_operator)
+    {
+        if (lhs.type == RuntimeVal::Type::Number && rhs.type == RuntimeVal::Type::Number)
+        {
+            float result = 0.0f;
+
+            if (calculation_operator == "+")
+                result = lhs.number + rhs.number;
+            else if (calculation_operator == "-")
+                result = lhs.number - rhs.number;
+            else if (calculation_operator == "*")
+                result = lhs.number * rhs.number;
+            else if (calculation_operator == "/")
+                result = rhs.number != 0 ? lhs.number / rhs.number : 0.0f;
+            else if (calculation_operator == "%")
+            {
+                const int divisor = toInt(rhs.number);
+                result = divisor != 0
+                    ? static_cast<float>(toInt(lhs.number) % divisor)
+                    : 0.0f;
+            }
+
+            return RuntimeVal(result);
+        }
+
+        if (calculation_operator == "+" &&
+            lhs.type == RuntimeVal::Type::String &&
+            rhs.type == RuntimeVal::Type::String)
+        {
+            return RuntimeVal::String(lhs.str + rhs.str);
+        }
+
+        return RuntimeVal::Null();
+    }
+}
+
 // Function to Evaluate / Calculate the 2 Numbers
 runtime::RuntimeVal fling::runtime::eval::evaluate_numeric_binary_expr(
     const RuntimeVal& lhs,
@@ -11,48 +52,7 @@ runtime::RuntimeVal fling::runtime::eval::evaluate_numeric_binary_expr(
     std::string callculation_operator,
     std::shared_ptr<runtime::envirment::Environment> env)
 {
-    float result = 0.0f;
-
-    // Additon
-    if (callculation_operator == "+")
-    {
-        result = lhs.number + rhs.number;
-    }
-    // Additon +=
-    /*if (callculation_operator == "+=")
-    {
-        result = lhs.number + rhs.number;
-	}*/
-
-    // Subtraction
-    else if (callculation_operator == "-")
-    {
-        result = lhs.number - rhs.number;
-    }
-    // Multiplikation
-    else if (callculation_operator == "*")
-    {
-        result = lhs.number * rhs.number;
-    }
-    // Division
-    else if (callculation_operator == "/")
-    {
-        // Division durch 0 vermeiden
-        result = (rhs.number != 0) ? lhs.number / rhs.number : 0.0f;
-    }
-    // Module
-    else if (callculation_operator == "%")
-    {
-        result = static_cast<float>(toInt(lhs.number) % toInt(rhs.number));
-    }
-    // Error
-    else
-    {
-        // Unbekannter Operator, Fehlerbehandlung
-        result = 0.0f;
-    }
-
-    return runtime::RuntimeVal(result);
+    return evaluate_arithmetic_values(lhs, rhs, callculation_operator);
 }
 
 // Function to evaluate a Binary Expression
@@ -140,22 +140,7 @@ runtime::RuntimeVal fling::runtime::eval::evaluate_binary_expr(
     if (binop.callculation_operator == "=>")
         return RuntimeVal::Boolean(lhs.number >= rhs.number);
 
-    if (lhs.type == runtime::RuntimeVal::Type::Number && rhs.type == runtime::RuntimeVal::Type::Number)
-    {
-        return evaluate_numeric_binary_expr(
-            lhs, rhs, binop.callculation_operator, env);
-    }
-
-    // String concatenation
-    if (lhs.type == RuntimeVal::Type::String && rhs.type == RuntimeVal::Type::String)
-    {
-        if (binop.callculation_operator == "+")
-            return RuntimeVal::String(lhs.str + rhs.str);
-        return RuntimeVal::Null();
-    }
-
-    // One or both are Null
-    return runtime::RuntimeVal::Null();
+    return evaluate_arithmetic_values(lhs, rhs, binop.callculation_operator);
 }
 
 // Function to evaluate an Identifier
@@ -171,16 +156,52 @@ runtime::RuntimeVal fling::runtime::eval::evaluate_assignment_expr(
     const ast::AssignmentExpr &node,
     std::shared_ptr<runtime::envirment::Environment> env)
 {
-    if (node.assignme->kind != ast::NodeType::Identifier)
+    if (!node.assignme || !node.value ||
+        node.assignme->kind != ast::NodeType::Identifier)
     {
         std::cerr << "Left-hand side of assignment must be an identifier."
-                  << std::endl;
+            << std::endl;
+        return RuntimeVal::Null();
     }
 
-    auto varName = static_cast<ast::Identifier *>(node.assignme.get())->symbol;
+    auto varName = static_cast<ast::Identifier*>(node.assignme.get())->symbol;
+
+    RuntimeVal value;
+    if (node.op == ast::AssignmentOperator::Equals)
+    {
+        value = evaluate(*node.value, env);
+    }
+    else
+    {
+        std::string calculation_operator;
+        switch (node.op)
+        {
+            case ast::AssignmentOperator::PlusEquals:
+                calculation_operator = "+";
+                break;
+            case ast::AssignmentOperator::MinusEquals:
+                calculation_operator = "-";
+                break;
+            case ast::AssignmentOperator::MultiplyEquals:
+                calculation_operator = "*";
+                break;
+            case ast::AssignmentOperator::DivideEquals:
+                calculation_operator = "/";
+                break;
+            case ast::AssignmentOperator::ModuloEquals:
+                calculation_operator = "%";
+                break;
+            case ast::AssignmentOperator::Equals:
+                break;
+        }
+
+        auto current_value = env->lookupVar(varName);
+        auto right_value = evaluate(*node.value, env);
+        value = evaluate_arithmetic_values(current_value, right_value, calculation_operator);
+    }
 
     // Use a Reference instead of a unique Pointer
-    return env->assignVar(varName, evaluate(*node.value, env));
+    return env->assignVar(varName, std::move(value));
 }
 
 // Function to evaluate an Object Literal
