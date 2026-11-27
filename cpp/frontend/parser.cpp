@@ -1,6 +1,7 @@
 // parser.cpp
 
 #include "parser.hpp"
+#include "errors.hpp"
 #include "lexer.hpp"
 
 using namespace std;
@@ -199,7 +200,8 @@ namespace fling
                     std::cerr
                         << "Inside function declaration expected parameters to be of type string."
                         << std::endl;
-                    return nullptr;
+                    
+                    throw SyntaxError("Inside function declaration expected parameters to be of type string.", 0, 0);
                 }
 
                 auto *ident = static_cast<ast::Identifier *>(arg.get());
@@ -251,7 +253,7 @@ namespace fling
                               << std::endl;
 
                     // Return Nullpointer
-                    return nullptr;
+                    throw SyntaxError("Must assigne value to a Constant expression. No value provided.", 0, 0);
                 }
 
                 auto var = std::make_unique<ast::VarDeclaration>();
@@ -386,7 +388,8 @@ namespace fling
                 else
                 {
 					assert(false && "Unknown compound assignment operator");
-                    return nullptr;
+                    
+                    throw SyntaxError("Unknown compound assignment operator", 0,0 );
                 }
 
 				return assignExpr;
@@ -795,7 +798,8 @@ namespace fling
                 std::cerr << "Equasl token lol "
                           << this->at() << std::endl;
                 this->eat(); // Remove the Error
-                return nullptr;
+                
+                throw SyntaxError("idk, parser.cpp " + __LINE__, 0,0);
 			}
 
             // Default Type for Unexpected Tokens
@@ -807,13 +811,10 @@ namespace fling
                 // Remove the Error
                 this->eat();
 
-    throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"",
-                      tk.line, tk.column);
+                throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"",
+                                tk.line, tk.column);
             }
             }
-
-            // End
-            return nullptr;
         }
 
         //

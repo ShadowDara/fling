@@ -154,15 +154,19 @@ namespace fling
             int line = 1;
             int column = 1;
 
-            int loopstart = 0;
+            //int loopstart = 0;
 
             // Skip # for shebangs on linux, but skip it everywhere
-            if (src[0] == '#')
-            {
-                loopstart++;
-            }
+            //if (src[0] == '#')
+            //{
+            //    loopstart++;
+            //}
 
-            for (size_t i = loopstart; i < src.size();)
+            // INFO
+            // THIS IS NOT REQUIRED BECAUSE EVERY LINE WHICH STARTS
+            // WITH A # IS A COMMENT IN FLING
+
+            for (size_t i = 0; i < src.size();)
             {
                 char current = src[i];
 
@@ -496,7 +500,7 @@ namespace fling
                     }
 
                     // Identifier aufbauen
-                    else if (isAlpha(current))
+                    else if (isAlpha(current) || current == '_')
                     {
                         std::string ident;
 
