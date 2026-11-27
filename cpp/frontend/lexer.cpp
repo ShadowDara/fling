@@ -154,7 +154,15 @@ namespace fling
             int line = 1;
             int column = 1;
 
-            for (size_t i = 0; i < src.size();)
+            int loopstart = 0;
+
+            // Skip # for shebangs on linux, but skip it everywhere
+            if (src[0] == '#')
+            {
+                loopstart++;
+            }
+
+            for (size_t i = loopstart; i < src.size();)
             {
                 char current = src[i];
 
