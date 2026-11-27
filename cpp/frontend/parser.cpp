@@ -1,6 +1,7 @@
 // parser.cpp
 
 #include "parser.hpp"
+#include "lexer.hpp"
 
 using namespace std;
 using namespace fling;
@@ -65,7 +66,10 @@ namespace fling
 
                 std::cerr << "====================\n";
 
-                std::exit(1);
+                throw SyntaxError(
+                    context + " (erwartet: " + tokenTypeToString(type) +
+                    ", gefunden: \"" + tk.value + "\")",
+                    tk.line, tk.column);
             }
 
             return eat();
@@ -656,7 +660,10 @@ namespace fling
                         std::cerr
                             << "Can not use dot operator without right hand side beeing a identifier"
                             << std::endl;
-                        std::exit(1);
+                        
+                            if (!property || property->kind != ast::NodeType::Identifier)
+                            throw SyntaxError("Nach '.' wird ein Identifier erwartet",
+                                            theoperator.line, theoperator.column);
                     }
                 }
                 else
@@ -800,8 +807,8 @@ namespace fling
                 // Remove the Error
                 this->eat();
 
-                // Return Nullpointer
-                return nullptr;
+    throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"",
+                      tk.line, tk.column);
             }
             }
 

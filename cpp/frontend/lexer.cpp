@@ -528,7 +528,7 @@ namespace fling
                             << current << " ASCII: " << (int)current << std::endl;
                         
                         // Return empty Vector
-                        return {};
+                        throw SyntaxError(std::string("Unbekanntes Zeichen: ") + current, line, column);
                     }
 
                     break;

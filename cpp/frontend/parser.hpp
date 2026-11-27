@@ -10,6 +10,7 @@
 
 #include "lexer.hpp"
 #include "ast.hpp"
+#include "errors.hpp"
 
 
 namespace fling
