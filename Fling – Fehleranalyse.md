@@ -14,8 +14,6 @@ Nicht geprüft werden konnten der Emscripten-Build, der Rust/cxx-Build (nur `ffi
 
 Acht Fehler beenden das Programm oder lesen ungültigen Speicher, davon crasht ein leerer Quelltext sofort.
 
-1. **Leerer Quelltext crasht.** `lexer.cpp:160` liest `src[0]` ohne Größenprüfung für das Shebang-Skip. Betroffen sind eine leere Datei und jede leere Eingabezeile im REPL (Release SIGSEGV, Exit 139). Auch EOF im REPL crasht dadurch.
-2. **Shebang- und Kommentar-Skip ist kaputt.** Es wird nur das `#` übersprungen, nicht die Zeile. `#!/usr/bin/env fling` ergibt `Unerwartetes Token "/"`. `# Comment` in Zeile 1 wird zu einem Identifier: `testcode.txt` meldet bei jedem Start `Cannot resolve 'Coment'`.
 3. **`o. = 1` führt zu einer Null-Dereferenzierung** (`parser.cpp:658`). Der `Equals`-Zweig in `parse_primary_expr` gibt noch `nullptr` zurück, und `(*property).kind` wird vor dem Null-Check gelesen.
 4. **`nullptr`-Statements in Blöcken** (`if true { const a; }`) crashen. Release SIGSEGV, Debug `assert` (`parser.cpp:250`, `statements.cpp:18`). Das Gleiche gilt für `fn f(1)` (`parser.cpp:202`).
 5. **String-Indexierung ist UB.** `"abc"[1]` castet per `static_cast` eine `NumericLiteral` auf `Identifier`. ASan meldet einen heap-buffer-overflow (`interpreter.cpp:136`, `152`, `179`).
