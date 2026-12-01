@@ -1,16 +1,23 @@
 mod bridge;
 
-fn main() {
-    //let file = std::env::args().nth(1).unwrap();
-    let file = "testcode.txt";
-    
-    bridge::ffi::run_file(&file);
+use std::process::ExitCode;
 
-    bridge::ffi::run_file("test_operators.fling");
+fn main() -> ExitCode {
+    let files: Vec<String> = std::env::args().skip(1).collect();
 
-    bridge::ffi::run_file("while.test");
+    // Ohne Argumente: REPL (endet bei EOF)
+    if files.is_empty() {
+        bridge::ffi::runREPL();
+        return ExitCode::SUCCESS;
+    }
 
-    bridge::ffi::run_file("prime.txt");
+    let mut ok = true;
+    for file in &files {
+        if let Err(err) = bridge::ffi::run_file(file) {
+            eprintln!("{file}: {err}");
+            ok = false;
+        }
+    }
 
-    bridge::ffi::runREPL();
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

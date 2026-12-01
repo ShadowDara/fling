@@ -59,8 +59,20 @@ void runTests()
 
 
 // Main function
-int main()
+int main(int argc, char** argv)
 {
+    // Dateien direkt ausfuehren: fling-lang datei1 [datei2 ...]
+    // (Syntax-/Laufzeitfehler werden von runFile gefangen und gemeldet.)
+    if (argc > 1)
+    {
+        bool ok = true;
+        for (int i = 1; i < argc; ++i)
+        {
+            ok = runFile(argv[i]) && ok;
+        }
+        return ok ? 0 : 1;
+    }
+
     std::cout << "Running Fling Tests...\n"
               << std::endl;
 

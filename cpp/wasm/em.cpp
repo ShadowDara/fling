@@ -34,6 +34,36 @@ std::ostringstream g_capture;
 std::unordered_map<int, std::shared_ptr<Environment>> g_envs;
 int g_next_env = 1;
 
+// Wandelt einen Fling-Fehler in einen JS-`Error` um und wirft ihn.
+// Setzt voraus, dass mit -fexceptions gebaut wird (siehe wasm/build.mjs),
+// sonst wird in C++ geworfene Exception nie sauber an JS weitergereicht.
+[[noreturn]] void throwJsError(const std::exception& e)
+{
+    std::string msg;
+    if (auto se = dynamic_cast<const fling::SyntaxError*>(&e))
+    {
+        msg = "SyntaxError";
+        if (se->line > 0)
+        {
+            msg += " (line " + std::to_string(se->line) +
+                   ", column " + std::to_string(se->column) + ")";
+        }
+        msg += ": ";
+        msg += se->what();
+    }
+    else if (dynamic_cast<const fling::RuntimeError*>(&e))
+    {
+        msg = std::string("RuntimeError: ") + e.what();
+    }
+    else
+    {
+        msg = std::string("Error: ") + e.what();
+    }
+
+    emscripten::val::global("Error").new_(msg).throw_();
+    std::abort(); // unreachable, throw_() ist noreturn
+}
+
 } // namespace
 
 namespace fling_wasm {
@@ -41,7 +71,14 @@ namespace fling_wasm {
 // Evaluate Fling source code. Output goes to stdout (browser console / node stdout).
 void runCode(const std::string& code)
 {
-    fling::runCode(code);
+    try
+    {
+        fling::runCodeThrowing(code);
+    }
+    catch (const std::exception& e)
+    {
+        throwJsError(e);
+    }
 }
 
 // Evaluate Fling source code and return everything that print() wrote
@@ -52,13 +89,13 @@ std::string runCodeCapture(const std::string& code)
     std::streambuf* old = std::cout.rdbuf(capture.rdbuf());
     try
     {
-        fling::runCode(code);
+        fling::runCodeThrowing(code);
         std::cout.rdbuf(old);
     }
-    catch (...)
+    catch (const std::exception& e)
     {
         std::cout.rdbuf(old);
-        throw;
+        throwJsError(e);
     }
     return capture.str();
 }
@@ -89,10 +126,10 @@ std::string runCodeInEnv(const std::string& code, int envId)
         fling::runCodeInEnvirment(code, it->second);
         std::cout.rdbuf(old);
     }
-    catch (...)
+    catch (const std::exception& e)
     {
         std::cout.rdbuf(old);
-        throw;
+        throwJsError(e);
     }
     return capture.str();
 }

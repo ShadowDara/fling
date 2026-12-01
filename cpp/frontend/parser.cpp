@@ -283,6 +283,23 @@ namespace fling
         // Funktion to parse an expression
         std::unique_ptr<fling::ast::Expr> Parser::parse_expr()
         {
+            // Schutz gegen Stack-Overflow bei tief verschachtelten Ausdruecken
+            // (z.B. 100000 oeffnende Klammern).
+            static constexpr int kMaxDepth = 256;
+            static thread_local int depth = 0;
+            struct Guard
+            {
+                Guard()
+                {
+                    if (++depth > kMaxDepth)
+                    {
+                        depth = 0; // Zaehler fuer den naechsten Lauf zuruecksetzen
+                        throw SyntaxError("Ausdruck zu tief verschachtelt", 0, 0);
+                    }
+                }
+                ~Guard() { if (depth > 0) --depth; }
+            } guard;
+
             return this->parse_assignment_expr();
         }
 
@@ -656,17 +673,13 @@ namespace fling
                 {
                     computed = false;
                     // get identifier after dot
-                    property = std::move(parse_primary_expr());
+                    property = parse_primary_expr();
 
-                    if ((*property).kind != ast::NodeType::Identifier)
+                    // Null-Check ZUERST, dann erst dereferenzieren
+                    if (!property || property->kind != ast::NodeType::Identifier)
                     {
-                        std::cerr
-                            << "Can not use dot operator without right hand side beeing a identifier"
-                            << std::endl;
-                        
-                            if (!property || property->kind != ast::NodeType::Identifier)
-                            throw SyntaxError("Nach '.' wird ein Identifier erwartet",
-                                            theoperator.line, theoperator.column);
+                        throw SyntaxError("Nach '.' wird ein Identifier erwartet",
+                                          theoperator.line, theoperator.column);
                     }
                 }
                 else
@@ -785,11 +798,11 @@ namespace fling
                 // default case (which reports the error and skips the token)
                 // instead of returning a null pointer.
                 auto obj = this->parse_object_expr();
-                if (obj)
+                if (!obj)
                 {
-                    return obj;
+                    throw SyntaxError("Ungueltiges Objektliteral", tk.line, tk.column);
                 }
-                break;
+                return obj;
             }
 
 			// Equals Type
@@ -799,7 +812,8 @@ namespace fling
                           << this->at() << std::endl;
                 this->eat(); // Remove the Error
                 
-                throw SyntaxError("idk, parser.cpp " + __LINE__, 0,0);
+                throw SyntaxError("Unerwartetes Token \"=\" (kein linker Operand)",
+                                  tk.line, tk.column);
 			}
 
             // Default Type for Unexpected Tokens

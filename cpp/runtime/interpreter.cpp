@@ -1,6 +1,7 @@
 // interpreter.cpp
 
 #include "interpreter.hpp"
+#include "../frontend/errors.hpp"
 
 using namespace std;
 using namespace fling;
@@ -133,11 +134,12 @@ namespace fling
                     }
                     else
                     {
-                        auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
-                        if (!propIdent)
+                        if (!memExpr.property ||
+                            memExpr.property->kind != ast::NodeType::Identifier)
                         {
                             return RuntimeVal::Null();
                         }
+                        auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
                         if (propIdent->symbol == "length")
                         {
                             return RuntimeVal(static_cast<float>(objVal.elements.size()));
@@ -149,11 +151,33 @@ namespace fling
                 // String
                 else if (objVal.type == RuntimeVal::Type::String)
                 {
-                    auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
-                    if (!propIdent)
+                    if (!memExpr.property)
                     {
                         return RuntimeVal::Null();
                     }
+
+                    // "abc"[1]: Index auswerten statt blind auf Identifier zu casten
+                    if (memExpr.computed)
+                    {
+                        auto indexVal = evaluate(*memExpr.property, env);
+                        if (indexVal.type != RuntimeVal::Type::Number)
+                        {
+                            return RuntimeVal::Null();
+                        }
+                        int index = static_cast<int>(indexVal.number);
+                        if (index < 0 || index >= static_cast<int>(objVal.str.size()))
+                        {
+                            return RuntimeVal::Null();
+                        }
+                        // Byte-basiert, passend zu "length"
+                        return RuntimeVal::String(std::string(1, objVal.str[index]));
+                    }
+
+                    if (memExpr.property->kind != ast::NodeType::Identifier)
+                    {
+                        return RuntimeVal::Null();
+                    }
+                    auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
                     if (propIdent->symbol == "length")
                     {
                         return RuntimeVal(static_cast<float>(objVal.str.length()));
@@ -176,11 +200,12 @@ namespace fling
                     }
                     else
                     {
-                        auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
-                        if (!propIdent)
+                        if (!memExpr.property ||
+                            memExpr.property->kind != ast::NodeType::Identifier)
                         {
                             return RuntimeVal::Null();
                         }
+                        auto propIdent = static_cast<ast::Identifier *>(memExpr.property.get());
                         propertyKey = propIdent->symbol;
                     }
 

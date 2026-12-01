@@ -1,4 +1,5 @@
 #include "ffi.hpp"
+#include "fling.hpp"
 
 using namespace fling;
 using namespace fling::ast;
@@ -9,14 +10,17 @@ using namespace fling::runtime::envirment;
 
 using namespace std;
 
-// interne Funktion (dein Originalcode)
-void runFile(const std::string& filename)
+// Fuehrt die Datei aus. Fehler (SyntaxError / RuntimeError / Datei nicht
+// lesbar) werden als C++-Exception geworfen; cxx wandelt sie auf der
+// Rust-Seite in ein Err(cxx::Exception) um (siehe bridge.rs: -> Result<()>).
+void run_file(rust::Str filename)
 {
-    std::ifstream file{ filename };
+    std::string file_str(filename);
+
+    std::ifstream file{ file_str };
     if (!file)
     {
-        std::cerr << "Could not open file\n";
-        return;
+        throw std::runtime_error("Could not open file: " + file_str);
     }
 
     std::string content(
@@ -24,43 +28,12 @@ void runFile(const std::string& filename)
         std::istreambuf_iterator<char>()
     );
 
-    Parser parser;
-    auto env = std::make_shared<Environment>(nullptr);
-
-    Program program = parser.produceAST(content);
-    auto result = evaluate(program, *env);
+    fling::runCodeThrowing(content);
 }
 
+// REPL: faengt Fehler pro Eingabezeile selbst und endet bei EOF.
 void runREPL()
 {
     std::cout << "REPL for fling:" << std::endl;
-
-    // Variable for the Source Code
-    std::string source;
-
-    // Parser for the source
-    Parser parser;
-
-    // Define the Envirment for the Language
-    auto env = std::make_shared<Environment>(nullptr);
-    // envirment::setupStandardEnvironment(*env);
-
-    while (true)
-    {
-        std::getline(std::cin, source);
-
-        // Produce AST from source Code
-        Program program = parser.produceAST(source);
-
-        RuntimeVal result = evaluate(program, *env);
-        cout << result.toString() << endl;
-    }
-}
-
-// RUST WRAPPER FUNCTION
-void run_file(rust::Str filename)
-{
-    std::string file_str(filename);
-
-    runFile(file_str);
+    fling::runREPL();
 }
