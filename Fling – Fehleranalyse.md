@@ -10,17 +10,6 @@ Alle Dateien im Archiv wurden gelesen, mit ASan/UBSan (Debug) und als Release-Bu
 
 Nicht geprüft werden konnten der Emscripten-Build, der Rust/cxx-Build (nur `ffi.cpp` mit einem Stub von `rust/cxx.h`) und die MSVC-Flags. Betroffene Punkte sind unten als „nur aus dem Code gelesen“ markiert. Am Projekt wurde nichts geändert.
 
-## Abstürze und Undefiniertes Verhalten
-
-Acht Fehler beenden das Programm oder lesen ungültigen Speicher, davon crasht ein leerer Quelltext sofort.
-
-3. **`o. = 1` führt zu einer Null-Dereferenzierung** (`parser.cpp:658`). Der `Equals`-Zweig in `parse_primary_expr` gibt noch `nullptr` zurück, und `(*property).kind` wird vor dem Null-Check gelesen.
-4. **`nullptr`-Statements in Blöcken** (`if true { const a; }`) crashen. Release SIGSEGV, Debug `assert` (`parser.cpp:250`, `statements.cpp:18`). Das Gleiche gilt für `fn f(1)` (`parser.cpp:202`).
-5. **String-Indexierung ist UB.** `"abc"[1]` castet per `static_cast` eine `NumericLiteral` auf `Identifier`. ASan meldet einen heap-buffer-overflow (`interpreter.cpp:136`, `152`, `179`).
-6. **Keine Rekursionsgrenze.** `fn f(n) { f(n+1) } f(0)` und tief verschachtelte Ausdrücke ergeben einen Stack-Overflow.
-7. **Aufruf eines Nicht-Funktions-Werts** (`let a = 1; a(2)`): `assert(false)` im Debug-Build, im Release still `null` (`expressions.cpp:275`).
-8. **Die Umstellung auf `SyntaxError` ist nur halb durchgezogen.** `fling::runFile`, `runCode`, `main.cpp` und `ffi.cpp` fangen nichts, ein Syntaxfehler endet in `std::terminate`. Die Rust-Bridge hat kein `Result<>`. `em.cpp:58` und `:92` fangen und werfen wieder. Emscripten kompiliert ohne `-fexceptions` keine Exceptions, `build.mjs` setzt das Flag nicht (nur aus dem Code gelesen).
-
 ## Parser und Lexer
 
 Der Parser lehnt gültigen Code ab (String-Literale als Operatoren, `;` nach Ausdrücken) und braucht für 20 000 Zeilen 12 s.
