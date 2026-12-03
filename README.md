@@ -27,4 +27,9 @@ manipulation and scripting.
 Index Parser
 - Parser gets slower over with big lists because O(n) lookup time,
 need to implement a hash map for faster lookups.
- 
+
+## Features
+
+- docs
+- std stuff
+- add bitshift stuff
