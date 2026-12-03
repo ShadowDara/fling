@@ -22,6 +22,31 @@ manipulation and scripting.
 
 **BUT The language is still in the early stages of development.**
 
+## C++ embedding
+
+Include `cpp/fling_low_level.hpp` to manage a VM directly, execute Fling code in
+it, and read values back:
+
+```cpp
+#include "fling_low_level.hpp"
+
+auto vm = fling::low_level::createVM();
+fling::low_level::execute(vm, R"(
+    let host = "localhost";
+    let port = 8080;
+)");
+
+auto host = fling::low_level::getValue(vm, "host");
+if (host && host->type == fling::runtime::RuntimeVal::Type::String)
+{
+    // host->str contains the Fling string value.
+}
+```
+
+`getValue` returns `std::nullopt` when the variable does not exist. Otherwise,
+it returns a copy of the low-level `RuntimeVal`, whose `type` and corresponding
+value field can be inspected.
+
 ## TODO
 
 Index Parser
