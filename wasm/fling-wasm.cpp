@@ -9,10 +9,10 @@
 //   set_target_properties(fling-wasm PROPERTIES
 //       CXX_STANDARD 20
 //       CXX_STANDARD_REQUIRED ON
-//       LINK_FLAGS "--bind -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createFling -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0")
+//       LINK_FLAGS "--bind -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createFling -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -fexceptions")
 //
 // Then configure with the Emscripten CMake toolchain:
 //   emcmake cmake -B build-wasm
 //   cmake --build build-wasm
 
-#include "em.cpp" // single translation unit (headers already included)
+#include "../cpp/wasm/em.cpp" // single translation unit (headers already included)

@@ -49,7 +49,9 @@ const sources = [
 
 const flags = [
   "-std=c++20",
-  "-O3" + (debug ? " -g" : ""),
+  "-O3",
+  ...(debug ? ["-g"] : []),
+  "-fexceptions", // noetig, damit SyntaxError/RuntimeError (C++ throw) in em.cpp gefangen werden
   "--bind", // embind: exposes the API to JS
   "-sMODULARIZE=1", // factory function instead of global Module
   "-sEXPORT_ES6=1", // ES module export

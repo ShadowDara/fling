@@ -11,6 +11,10 @@
 #include <cctype>
 #include <memory>
 
+
+#include "errors.hpp"
+
+
 namespace fling
 {
     namespace lexer

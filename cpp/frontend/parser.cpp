@@ -1,6 +1,8 @@
 // parser.cpp
 
 #include "parser.hpp"
+#include "errors.hpp"
+#include "lexer.hpp"
 
 using namespace std;
 using namespace fling;
@@ -65,7 +67,10 @@ namespace fling
 
                 std::cerr << "====================\n";
 
-                std::exit(1);
+                throw SyntaxError(
+                    context + " (erwartet: " + tokenTypeToString(type) +
+                    ", gefunden: \"" + tk.value + "\")",
+                    tk.line, tk.column);
             }
 
             return eat();
@@ -195,7 +200,8 @@ namespace fling
                     std::cerr
                         << "Inside function declaration expected parameters to be of type string."
                         << std::endl;
-                    return nullptr;
+                    
+                    throw SyntaxError("Inside function declaration expected parameters to be of type string.", 0, 0);
                 }
 
                 auto *ident = static_cast<ast::Identifier *>(arg.get());
@@ -247,7 +253,7 @@ namespace fling
                               << std::endl;
 
                     // Return Nullpointer
-                    return nullptr;
+                    throw SyntaxError("Must assigne value to a Constant expression. No value provided.", 0, 0);
                 }
 
                 auto var = std::make_unique<ast::VarDeclaration>();
@@ -277,6 +283,23 @@ namespace fling
         // Funktion to parse an expression
         std::unique_ptr<fling::ast::Expr> Parser::parse_expr()
         {
+            // Schutz gegen Stack-Overflow bei tief verschachtelten Ausdruecken
+            // (z.B. 100000 oeffnende Klammern).
+            static constexpr int kMaxDepth = 256;
+            static thread_local int depth = 0;
+            struct Guard
+            {
+                Guard()
+                {
+                    if (++depth > kMaxDepth)
+                    {
+                        depth = 0; // Zaehler fuer den naechsten Lauf zuruecksetzen
+                        throw SyntaxError("Ausdruck zu tief verschachtelt", 0, 0);
+                    }
+                }
+                ~Guard() { if (depth > 0) --depth; }
+            } guard;
+
             return this->parse_assignment_expr();
         }
 
@@ -382,7 +405,8 @@ namespace fling
                 else
                 {
 					assert(false && "Unknown compound assignment operator");
-                    return nullptr;
+                    
+                    throw SyntaxError("Unknown compound assignment operator", 0,0 );
                 }
 
 				return assignExpr;
@@ -649,14 +673,13 @@ namespace fling
                 {
                     computed = false;
                     // get identifier after dot
-                    property = std::move(parse_primary_expr());
+                    property = parse_primary_expr();
 
-                    if ((*property).kind != ast::NodeType::Identifier)
+                    // Null-Check ZUERST, dann erst dereferenzieren
+                    if (!property || property->kind != ast::NodeType::Identifier)
                     {
-                        std::cerr
-                            << "Can not use dot operator without right hand side beeing a identifier"
-                            << std::endl;
-                        std::exit(1);
+                        throw SyntaxError("Nach '.' wird ein Identifier erwartet",
+                                          theoperator.line, theoperator.column);
                     }
                 }
                 else
@@ -775,11 +798,11 @@ namespace fling
                 // default case (which reports the error and skips the token)
                 // instead of returning a null pointer.
                 auto obj = this->parse_object_expr();
-                if (obj)
+                if (!obj)
                 {
-                    return obj;
+                    throw SyntaxError("Ungueltiges Objektliteral", tk.line, tk.column);
                 }
-                break;
+                return obj;
             }
 
 			// Equals Type
@@ -788,7 +811,9 @@ namespace fling
                 std::cerr << "Equasl token lol "
                           << this->at() << std::endl;
                 this->eat(); // Remove the Error
-                return nullptr;
+                
+                throw SyntaxError("Unerwartetes Token \"=\" (kein linker Operand)",
+                                  tk.line, tk.column);
 			}
 
             // Default Type for Unexpected Tokens
@@ -800,13 +825,10 @@ namespace fling
                 // Remove the Error
                 this->eat();
 
-                // Return Nullpointer
-                return nullptr;
+                throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"",
+                                tk.line, tk.column);
             }
             }
-
-            // End
-            return nullptr;
         }
 
         //

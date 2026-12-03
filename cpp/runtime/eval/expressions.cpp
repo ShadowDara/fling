@@ -1,4 +1,24 @@
 #include "expressions.hpp"
+#include "../../frontend/errors.hpp"
+
+namespace {
+    // Maximale Aufruftiefe, bevor ein RuntimeError geworfen wird
+    constexpr int kMaxCallDepth = 1000;
+    thread_local int g_callDepth = 0;
+
+    struct CallDepthGuard
+    {
+        CallDepthGuard()
+        {
+            if (g_callDepth >= kMaxCallDepth)
+            {
+                throw fling::RuntimeError("Maximale Rekursionstiefe ueberschritten");
+            }
+            ++g_callDepth;
+        }
+        ~CallDepthGuard() { --g_callDepth; }
+    };
+}
 
 using namespace fling;
 using namespace fling::runtime;
@@ -244,6 +264,7 @@ runtime::RuntimeVal fling::runtime::eval::evaluate_call_expr(
     
     if (fn.type == RuntimeVal::Type::FnValue)
     {
+        CallDepthGuard depthGuard;
         auto func = std::move(fn);
         auto scope = std::make_shared<envirment::Environment>(func.declaration);
         // Create a new scope for the function call
@@ -270,8 +291,6 @@ runtime::RuntimeVal fling::runtime::eval::evaluate_call_expr(
         return returnValue;
     }
 
-    std::cerr << "Can not call value that is not a Native Function: "
-                  << fn.toString() << std::endl;
-    assert(false);
-    return RuntimeVal::Null();
+    throw fling::RuntimeError("Wert ist keine Funktion und kann nicht aufgerufen werden: "
+                              + fn.toString());
 }
