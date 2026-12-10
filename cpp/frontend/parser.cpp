@@ -309,8 +309,8 @@ namespace fling
             auto left = this->parse_comparison_expr();
 
             while (
-                this->at().value == "&&" ||
-                this->at().value == "||"
+                (this->at().type != lexer::TokenType::String && this->at().value == "&&") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "||")
             )
             {
                 std::string op = this->eat().value;
@@ -333,14 +333,14 @@ namespace fling
             auto left = this->parse_additive_expr();
 
             while (
-                this->at().value == "==" ||
-                this->at().value == "!=" ||
-                this->at().value == "<"  ||
-                this->at().value == ">"  ||
-                this->at().value == "<=" ||
-                this->at().value == ">=" ||
-				this->at().value == "=<" ||
-				this->at().value == "=>"
+                (this->at().type != lexer::TokenType::String && this->at().value == "==") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "!=") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "<")  ||
+                (this->at().type != lexer::TokenType::String && this->at().value == ">")  ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "<=") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == ">=") ||
+				(this->at().type != lexer::TokenType::String && this->at().value == "=<") ||
+				(this->at().type != lexer::TokenType::String && this->at().value == "=>")
             )
             {
                 std::string op = this->eat().value;
@@ -498,7 +498,7 @@ namespace fling
             assert(left != nullptr);
 
             // For Addition and Subtraction
-            while (this->at().value == "+" || this->at().value == "-")
+            while ((this->at().type != lexer::TokenType::String && this->at().value == "+") || (this->at().type != lexer::TokenType::String && this->at().value == "-"))
             {
                 std::string callculation_operator = this->eat().value;
                 auto right = parse_multiplicitave_expr();
@@ -527,9 +527,9 @@ namespace fling
 
             // For Division, Multiplication and Modulo
             while (
-                this->at().value == "/" ||
-                this->at().value == "*" ||
-                this->at().value == "%")
+                (this->at().type != lexer::TokenType::String && this->at().value == "/") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "*") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "%"))
             {
                 std::string callculation_operator = this->eat().value;
                 auto right = this->parse_unary_expr();
@@ -555,8 +555,8 @@ namespace fling
         std::unique_ptr<fling::ast::Expr> Parser::parse_unary_expr()
         {
             if (
-                this->at().value == "!" ||
-                this->at().value == "-"
+                (this->at().type != lexer::TokenType::String && this->at().value == "!") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "-")
             )
             {
                 std::string op = this->eat().value;

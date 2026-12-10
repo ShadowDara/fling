@@ -1,0 +1,77 @@
+import("flingstd/std.fling")
+
+print("== Type ==")
+show(List.map(List.of([1, "a", true, null, [1, 2], List.range(0, 2), Dict.new(), {x: 1}]), Type.of))
+
+print("== Math ==")
+show([Math.sqrt(2), Math.pow(2, 10), Math.pow(2, 0 - 2), Math.PI])
+show([Math.floor(0 - 5 / 2), Math.ceil(5 / 2), Math.round(7 / 2), Math.mod(0 - 7, 3)])
+show([Math.gcd(48, 36), Math.lcm(4, 6), Math.factorial(10), Math.fib(20)])
+show([Math.sin(Math.PI / 6), Math.cos(0), Math.isPrime(97), Math.isPrime(91)])
+show(List.filter(List.range(1, 50), Math.isPrime))
+Math.srand(42)
+show(Fn.times(8, Fn.always(0)))
+fn dice(i) { Math.randInt(1, 6) }
+show(Fn.times(8, dice))
+
+print("== Str ==")
+show(Str.upper("hallo fling!"))
+show(Str.capitalize(Str.lower("FLING")))
+show(Str.split("a,b,,c", ","))
+show(Str.words("  viel   platz  hier "))
+show(Str.replace("ich mag Python", "Python", "Fling"))
+show(Str.fmt("{} + {} = {}", [2, 3, 2 + 3]))
+show([Str.num(1234567), Str.num(10 / 4), Str.num(0 - 1 / 3), Str.num(1 / 1000)])
+show([Str.parseNum("42"), Str.parseNum(" -3.25 "), Str.parseNum("abc")])
+show([Str.indexOf("abcabc", "ca"), Str.count("banana", "an"), Str.contains("fling", "lin")])
+show([Str.startsWith("fling", "fl"), Str.endsWith("fling", "ng"), Str.reverse("fling")])
+show("[" + Str.padLeft("7", 3, "0") + "|" + Str.padRight("ab", 5, ".") + "|" + Str.center("x", 5, "*") + "]")
+show([Str.cmp("apfel", "birne"), Str.less("b", "a"), Str.ord("A"), Str.chr(122), Str.ord("~")])
+show(Str.slice("Hallo Welt", 0 - 4, null))
+show("[" + Str.trim("   leer   ") + "]")
+
+print("== List ==")
+let nums = List.of([5, 3, 9, 1, 7, 3]);
+fn double(x) { x * 2 }
+fn isBig(x) { x > 4 }
+show(nums)
+show(List.sort(nums))
+show(List.sort(List.of(["kiwi", "apfel", "zitrone", "banane"])))
+show(List.map(nums, double))
+show(List.filter(nums, isBig))
+show([List.sum(nums), List.product(nums), List.min(nums), List.max(nums), List.avg(nums)])
+show(List.unique(nums))
+show(List.zip(List.range(0, 3), List.of(["a", "b", "c"])))
+show(List.flatten(List.of([List.range(0, 2), null, List.range(5, 8)])))
+show(List.join(List.rangeStep(10, 0, 0 - 3), " > "))
+show([List.get(nums, 2), List.last(nums), List.indexOf(nums, 9), List.contains(nums, 42)])
+show([List.any(nums, isBig), List.all(nums, isBig), List.count(nums, isBig)])
+fn wordLen(w) { w.length }
+show(List.sortOn(Str.words("ein sehr langes wort hier"), wordLen))
+
+print("== Dict ==")
+let d = Dict.of([["name", "Fling"], ["version", 1]]);
+d = Dict.set(d, "version", 2)
+d = Dict.set(d, "fast", false)
+show(d)
+show([Dict.get(d, "name"), Dict.getOr(d, "nix", "fallback"), Dict.has(d, "fast"), Dict.size(d)])
+show(Dict.keys(Dict.remove(d, "fast")))
+
+// Woerter zaehlen
+fn inc(n) { n + 1 }
+fn countWord(acc, w) { Dict.update(acc, w, inc, 0) }
+show(List.reduce(Str.words("der hund und der ball und der baum"), countWord, Dict.new()))
+
+print("== Fn ==")
+fn add(a, b) { a + b }
+const addTen = Fn.bind(add, 10);
+const shout = Fn.pipe(Str.upper, Fn.bind(Fn.flip(add), "!"));
+show([addTen(5), shout("hey"), Fn.compose(double, addTen)(1)])
+
+print("== Fehler ==")
+let result = 999;
+show(List.get(nums, 100))
+assert(Math.fib(10) == 55, "fib")
+print("alles ok")
+assert(1 == 2, "eins ist nicht zwei")
+print("das hier wird nie gedruckt")

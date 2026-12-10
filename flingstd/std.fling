@@ -1,6 +1,1061 @@
-// Fling standard Lib
-
-// Stuff which will be in there
+// ===================================================================
+//  flingstd/std.fling  -  die Fling-Standardbibliothek, in Fling selbst
+// ===================================================================
 //
-// - type checker functions (is_string, is_int, etc) which will return a boolean
+//  Laden:   import("flingstd/std.fling")
+//
+//  Module (Namespaces, damit dein globaler Scope frei bleibt):
+//    Type   Typpruefung            Type.of(x), Type.isNum(x), ...
+//    Math   Mathe                  Math.sqrt(2), Math.pow(2, 10), Math.PI
+//    Str    Strings                Str.upper("hi"), Str.split("a,b", ",")
+//    List   verkettete Listen      List.map(List.range(0, 5), f)
+//    Dict   Woerterbuecher         Dict.set(d, "key", 42)
+//    Fn     Funktionen             Fn.compose(f, g), Fn.bind(add, 1)
+//
+//  Globale Helfer:  str(x)  show(x)  assert(cond, msg)  panic(msg)  orElse(x, d)
+//
+//  Warum Listen statt Arrays?  Fling-Arrays koennen (noch) nicht wachsen:
+//  kein push, kein a[i] = x.  Objekte lassen sich aber frei bauen, deshalb
+//  ist eine Liste hier eine Kette aus { head, tail } Knoten (wie in Lisp).
+//  Die leere Liste ist null.  Alle Funktionen sind rein: sie liefern neue
+//  Listen/Dicts zurueck und veraendern nichts.
+//
+//  Fling-Eigenheiten, um die sich die std kuemmert:
+//  - kein return: der letzte Ausdruck eines Blocks ist der Rueckgabewert
+//  - kein else if: stattdessen else { if ... }
+//  - && und || werten immer beide Seiten aus und haben denselben Rang
+//  - "a" < "b" vergleicht keine Strings  ->  Str.less / Str.cmp
+//  - print(1234567) zeigt 1.23457e+06    ->  str(1234567) zeigt 1234567
+//  - Funktionen gibt es nur benannt (fn name() {}), nicht als Ausdruck
+// ===================================================================
 
+
+// -------------------------------------------------------------------
+//  Type
+// -------------------------------------------------------------------
+fn flingTypeModule() {
+    // schuetzt vor dem "result"-Rueckgabe-Trick des Interpreters:
+    // ohne diese Zeile wuerde eine globale Variable "result" des
+    // Nutzers aus jeder std-Funktion herausleaken, die null liefert
+    let result = null;
+
+    fn isNull(x) { x == null }
+    fn isBool(x) { x == true || x == false }
+    fn isNum(x) { (x != null) && (x + 0 == x) }
+    fn isStr(x) { (x != null) && (x + "" == x) }
+    fn isArr(x) { !isStr(x) && isNum(x.length) }
+    fn isList(x) { (x == null) || (x.isCons == true) }
+    fn isDict(x) { (x != null) && (x.isDict == true) }
+
+    // "null" "bool" "number" "string" "array" "list" "dict" "object"
+    // (Funktionen lassen sich in Fling nicht von Objekten unterscheiden
+    //  und landen bei "object")
+    fn of(x) {
+        if isNull(x) { "null" } else {
+        if isBool(x) { "bool" } else {
+        if isNum(x) { "number" } else {
+        if isStr(x) { "string" } else {
+        if isArr(x) { "array" } else {
+        if x.isCons == true { "list" } else {
+        if x.isDict == true { "dict" } else { "object" }
+        } } } } } }
+    }
+
+    {
+        of: of,
+        isNull: isNull,
+        isBool: isBool,
+        isNum: isNum,
+        isStr: isStr,
+        isArr: isArr,
+        isList: isList,
+        isDict: isDict,
+    }
+}
+const Type = flingTypeModule();
+
+
+// -------------------------------------------------------------------
+//  Math
+// -------------------------------------------------------------------
+fn flingMathModule() {
+    let result = null;
+
+    // Fling hat keine Kommazahl-Literale, also als Bruch
+    const PI = 314159265 / 100000000;
+    const E = 271828183 / 100000000;
+
+    fn abs(x) { if x < 0 { 0 - x } else { x } }
+    fn sign(x) { if x < 0 { 0 - 1 } else { if x > 0 { 1 } else { 0 } } }
+    fn min(a, b) { if a < b { a } else { b } }
+    fn max(a, b) { if a > b { a } else { b } }
+    fn clamp(x, lo, hi) { min(max(x, lo), hi) }
+
+    // % rechnet intern mit int und schneidet so die Nachkommastellen ab
+    fn trunc(x) {
+        if abs(x) >= 1000000000 { x } else { x % 1000000000 }
+    }
+    fn floor(x) {
+        let t = trunc(x);
+        if x < t { t - 1 } else { t }
+    }
+    fn ceil(x) {
+        let t = trunc(x);
+        if x > t { t + 1 } else { t }
+    }
+    fn round(x) { floor(x + 1 / 2) }
+    fn frac(x) { x - trunc(x) }
+
+    // immer positiver Rest, auch fuer negative Zahlen
+    fn mod(a, b) {
+        let r = a % b;
+        if r < 0 { r + abs(b) } else { r }
+    }
+    fn isEven(n) { n % 2 == 0 }
+    fn isOdd(n) { n % 2 != 0 }
+    fn between(x, lo, hi) { (x >= lo) && (x <= hi) }
+
+    // schnelles Potenzieren (Exponent wird auf eine ganze Zahl gekuerzt)
+    fn pow(b, e) {
+        let n = trunc(abs(e));
+        let base = b;
+        let acc = 1;
+        while n > 0 {
+            if n % 2 == 1 { acc = acc * base }
+            base = base * base
+            n = trunc(n / 2)
+        }
+        if e < 0 { 1 / acc } else { acc }
+    }
+
+    // Newton-Verfahren
+    fn sqrt(x) {
+        let g = max(x, 1);
+        let i = 0;
+        while i < 40 {
+            g = (g + x / g) / 2
+            i += 1
+        }
+        if x <= 0 { 0 } else { g }
+    }
+
+    // Taylor-Reihe nach Reduktion auf [-PI, PI]
+    fn sin(x) {
+        let tau = 2 * PI;
+        let y = x - tau * round(x / tau);
+        let term = y;
+        let sum = y;
+        let k = 1;
+        while k < 12 {
+            term = 0 - term * y * y / ((2 * k) * (2 * k + 1))
+            sum += term
+            k += 1
+        }
+        sum
+    }
+    fn cos(x) { sin(x + PI / 2) }
+    fn tan(x) { sin(x) / cos(x) }
+
+    fn gcd(a, b) {
+        let x = abs(trunc(a));
+        let y = abs(trunc(b));
+        while y != 0 {
+            let t = x % y;
+            x = y
+            y = t
+        }
+        x
+    }
+    fn lcm(a, b) {
+        if (a == 0) || (b == 0) { 0 } else { abs(a * b) / gcd(a, b) }
+    }
+
+    fn isPrime(n) {
+        let ok = n >= 2;
+        let d = 2;
+        while (d * d <= n) && ok {
+            if n % d == 0 { ok = false }
+            d += 1
+        }
+        ok
+    }
+
+    fn factorial(n) {
+        let acc = 1;
+        let i = 2;
+        while i <= n {
+            acc *= i
+            i += 1
+        }
+        acc
+    }
+
+    fn fib(n) {
+        let a = 0;
+        let b = 1;
+        let i = 0;
+        while i < n {
+            let t = a + b;
+            a = b
+            b = t
+            i += 1
+        }
+        a
+    }
+
+    // Pseudo-Zufall (LCG), deterministisch je Seed
+    let seed = 12345;
+    fn srand(s) {
+        seed = mod(trunc(s), 65536)
+        seed
+    }
+    // Zahl in [0, 1)
+    fn rand() {
+        seed = (seed * 75 + 74) % 65537
+        seed / 65537
+    }
+    fn randInt(lo, hi) { lo + floor(rand() * (hi - lo + 1)) }
+
+    {
+        PI: PI,
+        E: E,
+        abs: abs,
+        sign: sign,
+        min: min,
+        max: max,
+        clamp: clamp,
+        trunc: trunc,
+        floor: floor,
+        ceil: ceil,
+        round: round,
+        frac: frac,
+        mod: mod,
+        isEven: isEven,
+        isOdd: isOdd,
+        between: between,
+        pow: pow,
+        sqrt: sqrt,
+        sin: sin,
+        cos: cos,
+        tan: tan,
+        gcd: gcd,
+        lcm: lcm,
+        isPrime: isPrime,
+        factorial: factorial,
+        fib: fib,
+        srand: srand,
+        rand: rand,
+        randInt: randInt,
+    }
+}
+const Math = flingMathModule();
+
+
+// -------------------------------------------------------------------
+//  Str
+// -------------------------------------------------------------------
+fn flingStrModule() {
+    let result = null;
+
+    const DIGITS = "0123456789";
+    const LOWER = "abcdefghijklmnopqrstuvwxyz";
+    const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    // druckbares ASCII ab 32, ohne das Anfuehrungszeichen (34),
+    // das sich in Fling-Strings nicht schreiben laesst
+    const ASCII = " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    // echter Tabulator und echter Zeilenumbruch (Fling kennt kein \t, \n)
+    const TAB = "$	";
+    const NL = "
+";
+
+    fn find(s, c) {
+        let i = 0;
+        let pos = 0 - 1;
+        while (i < s.length) && (pos < 0) {
+            if s[i] == c { pos = i }
+            i += 1
+        }
+        pos
+    }
+
+    fn isDigit(c) { (c.length == 1) && (find(DIGITS, c) >= 0) }
+    fn isLower(c) { (c.length == 1) && (find(LOWER, c) >= 0) }
+    fn isUpper(c) { (c.length == 1) && (find(UPPER, c) >= 0) }
+    fn isAlpha(c) { isLower(c) || isUpper(c) }
+    fn isSpace(c) { (c == " ") || (c == TAB) || (c == NL) }
+
+    // Zeichen <-> ASCII-Code
+    fn ord(c) {
+        let i = find(ASCII, c);
+        if i < 0 { 0 - 1 } else { if i < 2 { i + 32 } else { i + 33 } }
+    }
+    fn chr(n) {
+        if n < 34 { ASCII[n - 32] } else { ASCII[n - 33] }
+    }
+
+    fn repeat(s, n) {
+        let out = "";
+        let i = 0;
+        while i < n {
+            out += s
+            i += 1
+        }
+        out
+    }
+
+    // negative Indizes zaehlen von hinten, wie in Python
+    fn norm(i, len) {
+        let j = i;
+        if j < 0 { j = j + len }
+        Math.clamp(j, 0, len)
+    }
+    fn slice(s, from, to) {
+        let a = norm(orElse(from, 0), s.length);
+        let b = norm(orElse(to, s.length), s.length);
+        let out = "";
+        while a < b {
+            out += s[a]
+            a += 1
+        }
+        out
+    }
+    fn first(s) { slice(s, 0, 1) }
+    fn last(s) { slice(s, 0 - 1, s.length) }
+
+    fn matchAt(s, sub, i) {
+        let ok = i + sub.length <= s.length;
+        let k = 0;
+        while ok && (k < sub.length) {
+            if s[i + k] != sub[k] { ok = false }
+            k += 1
+        }
+        ok
+    }
+    fn indexFrom(s, sub, start) {
+        let i = start;
+        let pos = 0 - 1;
+        while (pos < 0) && (i + sub.length <= s.length) {
+            if matchAt(s, sub, i) { pos = i }
+            i += 1
+        }
+        pos
+    }
+    fn indexOf(s, sub) { indexFrom(s, sub, 0) }
+    fn contains(s, sub) { indexOf(s, sub) >= 0 }
+    fn startsWith(s, p) { matchAt(s, p, 0) }
+    fn endsWith(s, p) { (p.length <= s.length) && matchAt(s, p, s.length - p.length) }
+
+    fn count(s, sub) {
+        let n = 0;
+        let i = indexOf(s, sub);
+        while (i >= 0) && (sub.length > 0) {
+            n += 1
+            i = indexFrom(s, sub, i + sub.length)
+        }
+        n
+    }
+
+    fn replace(s, from, to) {
+        let out = "";
+        let i = 0;
+        while i < s.length {
+            if (from.length > 0) && matchAt(s, from, i) {
+                out += to
+                i += from.length
+            } else {
+                out += s[i]
+                i += 1
+            }
+        }
+        out
+    }
+
+    fn mapChars(s, f) {
+        let out = "";
+        let i = 0;
+        while i < s.length {
+            out += f(s[i])
+            i += 1
+        }
+        out
+    }
+    fn upperChar(c) {
+        let i = find(LOWER, c);
+        if i < 0 { c } else { UPPER[i] }
+    }
+    fn lowerChar(c) {
+        let i = find(UPPER, c);
+        if i < 0 { c } else { LOWER[i] }
+    }
+    fn upper(s) { mapChars(s, upperChar) }
+    fn lower(s) { mapChars(s, lowerChar) }
+    fn capitalize(s) { upper(first(s)) + slice(s, 1, s.length) }
+
+    fn reverse(s) {
+        let out = "";
+        let i = s.length - 1;
+        while i >= 0 {
+            out += s[i]
+            i -= 1
+        }
+        out
+    }
+
+    fn trimLeft(s) {
+        let i = 0;
+        while (i < s.length) && isSpace(s[i]) { i += 1 }
+        slice(s, i, s.length)
+    }
+    fn trimRight(s) {
+        let i = s.length;
+        while (i > 0) && isSpace(s[i - 1]) { i -= 1 }
+        slice(s, 0, i)
+    }
+    fn trim(s) { trimRight(trimLeft(s)) }
+
+    fn padLeft(s, width, ch) { repeat(orElse(ch, " "), width - s.length) + s }
+    fn padRight(s, width, ch) { s + repeat(orElse(ch, " "), width - s.length) }
+    fn center(s, width, ch) {
+        let total = width - s.length;
+        let left = Math.trunc(total / 2);
+        repeat(orElse(ch, " "), left) + s + repeat(orElse(ch, " "), total - left)
+    }
+
+    // Liste der Teile; sep "" zerlegt in einzelne Zeichen
+    fn split(s, sep) {
+        let parts = null;
+        let start = 0;
+        let i = s.length - 1;
+        if sep.length == 0 {
+            while i >= 0 {
+                parts = List.cons(s[i], parts)
+                i -= 1
+            }
+        } else {
+            i = indexOf(s, sep)
+            while i >= 0 {
+                parts = List.cons(slice(s, start, i), parts)
+                start = i + sep.length
+                i = indexFrom(s, sep, start)
+            }
+            parts = List.reverse(List.cons(slice(s, start, s.length), parts))
+        }
+        parts
+    }
+    fn chars(s) { split(s, "") }
+    fn lines(s) { split(s, NL) }
+    fn notEmpty(w) { w.length > 0 }
+    fn words(s) { List.filter(split(replace(s, TAB, " "), " "), notEmpty) }
+
+    // lexikografischer Vergleich: -1, 0 oder 1
+    fn cmp(a, b) {
+        let i = 0;
+        let c = 0;
+        while (c == 0) && (i < a.length) && (i < b.length) {
+            c = Math.sign(ord(a[i]) - ord(b[i]))
+            i += 1
+        }
+        if c == 0 { Math.sign(a.length - b.length) } else { c }
+    }
+    fn less(a, b) { cmp(a, b) < 0 }
+
+    // Zahl -> String, ohne e+06 und mit bis zu 4 Nachkommastellen
+    fn intStr(n) {
+        let out = "";
+        let x = n;
+        while x > 0 {
+            out = DIGITS[x % 10] + out
+            x = Math.trunc(x / 10)
+        }
+        if out == "" { "0" } else { out }
+    }
+    fn num(x) {
+        let neg = x < 0;
+        let a = Math.abs(x);
+        let ip = Math.trunc(a);
+        let fr = Math.round((a - ip) * 10000);
+        if fr >= 10000 {
+            ip += 1
+            fr = 0
+        }
+        let out = intStr(ip);
+        let f = padLeft(intStr(fr), 4, "0");
+        while f[f.length - 1] == "0" { f = slice(f, 0, f.length - 1) }
+        if fr > 0 { out = out + "." + f }
+        if neg && (out != "0") { out = "-" + out }
+        out
+    }
+
+    // String -> Zahl, null wenn es keine Zahl ist ("42", "-3.5", "  7 ")
+    fn parseNum(text) {
+        let s = trim(text);
+        let i = 0;
+        let neg = false;
+        if (s.length > 0) && (s[0] == "-") {
+            neg = true
+            i = 1
+        }
+        let value = 0;
+        let scale = 0;
+        let digits = 0;
+        let ok = s.length > i;
+        while ok && (i < s.length) {
+            let c = s[i];
+            if isDigit(c) {
+                value = value * 10 + find(DIGITS, c)
+                digits += 1
+                if scale > 0 { scale *= 10 }
+            } else {
+                if (c == ".") && (scale == 0) { scale = 1 } else { ok = false }
+            }
+            i += 1
+        }
+        if scale > 0 { value = value / scale }
+        if neg { value = 0 - value }
+        if !ok || (digits == 0) { null } else { value }
+    }
+
+    // Str.fmt("x = {}, y = {}", [1, 2])  ->  "x = 1, y = 2"
+    fn fmt(template, args) {
+        let out = "";
+        let i = 0;
+        let n = 0;
+        while i < template.length {
+            if matchAt(template, "{}", i) {
+                out += str(args[n])
+                n += 1
+                i += 2
+            } else {
+                out += template[i]
+                i += 1
+            }
+        }
+        out
+    }
+
+    {
+        TAB: TAB,
+        NL: NL,
+        isDigit: isDigit,
+        isLower: isLower,
+        isUpper: isUpper,
+        isAlpha: isAlpha,
+        isSpace: isSpace,
+        ord: ord,
+        chr: chr,
+        repeat: repeat,
+        slice: slice,
+        first: first,
+        last: last,
+        indexOf: indexOf,
+        indexFrom: indexFrom,
+        contains: contains,
+        startsWith: startsWith,
+        endsWith: endsWith,
+        count: count,
+        replace: replace,
+        mapChars: mapChars,
+        upper: upper,
+        lower: lower,
+        capitalize: capitalize,
+        reverse: reverse,
+        trim: trim,
+        trimLeft: trimLeft,
+        trimRight: trimRight,
+        padLeft: padLeft,
+        padRight: padRight,
+        center: center,
+        split: split,
+        chars: chars,
+        lines: lines,
+        words: words,
+        cmp: cmp,
+        less: less,
+        num: num,
+        parseNum: parseNum,
+        fmt: fmt,
+    }
+}
+const Str = flingStrModule();
+
+
+// -------------------------------------------------------------------
+//  List  (unveraenderliche, verkettete Listen; null = leere Liste)
+// -------------------------------------------------------------------
+fn flingListModule() {
+    let result = null;
+
+    fn cons(h, t) { { head: h, tail: t, isCons: true } }
+    fn isEmpty(l) { l == null }
+
+    // Array -> Liste:  List.of([1, 2, 3])
+    fn of(arr) {
+        let l = null;
+        let i = arr.length - 1;
+        while i >= 0 {
+            l = cons(arr[i], l)
+            i -= 1
+        }
+        l
+    }
+
+    // [from, to) mit Schrittweite
+    fn rangeStep(from, to, step) {
+        let l = null;
+        let i = Math.ceil((to - from) / step) - 1;
+        while i >= 0 {
+            l = cons(from + i * step, l)
+            i -= 1
+        }
+        l
+    }
+    fn range(from, to) { rangeStep(from, to, 1) }
+
+    fn fill(x, n) {
+        let l = null;
+        let i = 0;
+        while i < n {
+            l = cons(x, l)
+            i += 1
+        }
+        l
+    }
+
+    fn reverse(l) {
+        let out = null;
+        let p = l;
+        while p != null {
+            out = cons(p.head, out)
+            p = p.tail
+        }
+        out
+    }
+
+    fn len(l) {
+        let n = 0;
+        let p = l;
+        while p != null {
+            n += 1
+            p = p.tail
+        }
+        n
+    }
+
+    fn get(l, i) {
+        let p = l;
+        let k = 0;
+        while (p != null) && (k < i) {
+            p = p.tail
+            k += 1
+        }
+        if (p == null) || (i < 0) { null } else { p.head }
+    }
+    fn first(l) { if l == null { null } else { l.head } }
+    fn rest(l) { if l == null { null } else { l.tail } }
+    fn last(l) { get(l, len(l) - 1) }
+
+    fn each(l, f) {
+        let p = l;
+        while p != null {
+            f(p.head)
+            p = p.tail
+        }
+        l
+    }
+    fn map(l, f) {
+        let out = null;
+        let p = l;
+        while p != null {
+            out = cons(f(p.head), out)
+            p = p.tail
+        }
+        reverse(out)
+    }
+    fn filter(l, pred) {
+        let out = null;
+        let p = l;
+        while p != null {
+            if pred(p.head) { out = cons(p.head, out) }
+            p = p.tail
+        }
+        reverse(out)
+    }
+    fn reject(l, pred) { filter(l, Fn.not(pred)) }
+
+    // reduce(l, f, start)  ->  f(f(f(start, a), b), c)
+    fn reduce(l, f, start) {
+        let acc = start;
+        let p = l;
+        while p != null {
+            acc = f(acc, p.head)
+            p = p.tail
+        }
+        acc
+    }
+
+    fn plus(a, b) { a + b }
+    fn times(a, b) { a * b }
+    fn sum(l) { reduce(l, plus, 0) }
+    fn product(l) { reduce(l, times, 1) }
+    fn min(l) { reduce(rest(l), Math.min, first(l)) }
+    fn max(l) { reduce(rest(l), Math.max, first(l)) }
+    fn avg(l) { if l == null { 0 } else { sum(l) / len(l) } }
+
+    fn findIndex(l, pred) {
+        let p = l;
+        let i = 0;
+        let pos = 0 - 1;
+        while (p != null) && (pos < 0) {
+            if pred(p.head) { pos = i }
+            p = p.tail
+            i += 1
+        }
+        pos
+    }
+    fn find(l, pred) { get(l, findIndex(l, pred)) }
+    fn indexOf(l, x) {
+        fn same(y) { y == x }
+        findIndex(l, same)
+    }
+    fn contains(l, x) { indexOf(l, x) >= 0 }
+    fn any(l, pred) { findIndex(l, pred) >= 0 }
+    fn all(l, pred) { findIndex(l, Fn.not(pred)) < 0 }
+    fn count(l, pred) { len(filter(l, pred)) }
+
+    fn take(l, n) {
+        let out = null;
+        let p = l;
+        let i = 0;
+        while (p != null) && (i < n) {
+            out = cons(p.head, out)
+            p = p.tail
+            i += 1
+        }
+        reverse(out)
+    }
+    fn drop(l, n) {
+        let p = l;
+        let i = 0;
+        while (p != null) && (i < n) {
+            p = p.tail
+            i += 1
+        }
+        p
+    }
+    fn slice(l, from, to) { take(drop(l, from), to - from) }
+
+    fn concat(a, b) {
+        let out = b;
+        let p = reverse(a);
+        while p != null {
+            out = cons(p.head, out)
+            p = p.tail
+        }
+        out
+    }
+    fn push(l, x) { concat(l, cons(x, null)) }
+    fn prepend(acc, l) { concat(l, acc) }
+    fn flatten(ls) { reduce(reverse(ls), prepend, null) }
+
+    fn zip(a, b) {
+        let out = null;
+        let p = a;
+        let q = b;
+        while (p != null) && (q != null) {
+            out = cons(cons(p.head, cons(q.head, null)), out)
+            p = p.tail
+            q = q.tail
+        }
+        reverse(out)
+    }
+
+    fn unique(l) {
+        let out = null;
+        let p = l;
+        while p != null {
+            if !contains(out, p.head) { out = cons(p.head, out) }
+            p = p.tail
+        }
+        reverse(out)
+    }
+
+    // Vergleich, der Zahlen und Strings richtig sortiert
+    fn defaultLess(a, b) {
+        if Type.isStr(a) && Type.isStr(b) { Str.less(a, b) } else { a < b }
+    }
+
+    // stabiler Merge-Sort, Rekursionstiefe nur log(n)
+    fn merge(a, b, lt) {
+        let out = null;
+        let p = a;
+        let q = b;
+        while (p != null) || (q != null) {
+            if q == null {
+                out = cons(p.head, out)
+                p = p.tail
+            } else {
+                if p == null {
+                    out = cons(q.head, out)
+                    q = q.tail
+                } else {
+                    if lt(q.head, p.head) {
+                        out = cons(q.head, out)
+                        q = q.tail
+                    } else {
+                        out = cons(p.head, out)
+                        p = p.tail
+                    }
+                }
+            }
+        }
+        reverse(out)
+    }
+    fn sortBy(l, lt) {
+        let n = len(l);
+        let h = Math.trunc(n / 2);
+        if n < 2 { l } else { merge(sortBy(take(l, h), lt), sortBy(drop(l, h), lt), lt) }
+    }
+    fn sort(l) { sortBy(l, defaultLess) }
+    fn sortOn(l, key) {
+        fn byKey(a, b) { defaultLess(key(a), key(b)) }
+        sortBy(l, byKey)
+    }
+
+    fn join(l, sep) {
+        let out = "";
+        let p = l;
+        while p != null {
+            out += str(p.head)
+            if p.tail != null { out += sep }
+            p = p.tail
+        }
+        out
+    }
+
+    {
+        cons: cons,
+        isEmpty: isEmpty,
+        of: of,
+        range: range,
+        rangeStep: rangeStep,
+        fill: fill,
+        reverse: reverse,
+        len: len,
+        get: get,
+        first: first,
+        rest: rest,
+        last: last,
+        each: each,
+        map: map,
+        filter: filter,
+        reject: reject,
+        reduce: reduce,
+        sum: sum,
+        product: product,
+        min: min,
+        max: max,
+        avg: avg,
+        find: find,
+        findIndex: findIndex,
+        indexOf: indexOf,
+        contains: contains,
+        any: any,
+        all: all,
+        count: count,
+        take: take,
+        drop: drop,
+        slice: slice,
+        concat: concat,
+        push: push,
+        flatten: flatten,
+        zip: zip,
+        unique: unique,
+        sort: sort,
+        sortBy: sortBy,
+        sortOn: sortOn,
+        join: join,
+    }
+}
+const List = flingListModule();
+
+
+// -------------------------------------------------------------------
+//  Dict  (Schluessel -> Wert, behaelt die Einfuegereihenfolge)
+// -------------------------------------------------------------------
+fn flingDictModule() {
+    let result = null;
+
+    fn wrap(items) { { isDict: true, items: items } }
+    fn pair(k, v) { { key: k, val: v } }
+    fn keyOf(p) { p.key }
+    fn valOf(p) { p.val }
+    fn entry(p) { List.cons(p.key, List.cons(p.val, null)) }
+
+    fn new() { wrap(null) }
+
+    fn findPair(d, k) {
+        fn hasKey(p) { p.key == k }
+        List.find(d.items, hasKey)
+    }
+
+    fn has(d, k) { findPair(d, k) != null }
+    fn getOr(d, k, fallback) {
+        let p = findPair(d, k);
+        if p == null { fallback } else { p.val }
+    }
+    fn get(d, k) { getOr(d, k, null) }
+
+    fn set(d, k, v) {
+        fn swap(p) { if p.key == k { pair(k, v) } else { p } }
+        if has(d, k) { wrap(List.map(d.items, swap)) } else { wrap(List.push(d.items, pair(k, v))) }
+    }
+    fn remove(d, k) {
+        fn keep(p) { p.key != k }
+        wrap(List.filter(d.items, keep))
+    }
+    // update(d, k, f, start): setzt d[k] = f(alter Wert oder start)
+    fn update(d, k, f, start) { set(d, k, f(getOr(d, k, start))) }
+
+    fn size(d) { List.len(d.items) }
+    fn keys(d) { List.map(d.items, keyOf) }
+    fn values(d) { List.map(d.items, valOf) }
+    // Liste aus (key, value)-Paaren
+    fn entries(d) { List.map(d.items, entry) }
+
+    // Dict.of([["a", 1], ["b", 2]])
+    fn of(arr) {
+        let d = new();
+        let i = 0;
+        while i < arr.length {
+            d = set(d, arr[i][0], arr[i][1])
+            i += 1
+        }
+        d
+    }
+
+    // f(key, value) fuer jeden Eintrag
+    fn each(d, f) {
+        fn call(p) { f(p.key, p.val) }
+        List.each(d.items, call)
+        d
+    }
+
+    {
+        new: new,
+        of: of,
+        has: has,
+        get: get,
+        getOr: getOr,
+        set: set,
+        remove: remove,
+        update: update,
+        size: size,
+        keys: keys,
+        values: values,
+        entries: entries,
+        each: each,
+    }
+}
+const Dict = flingDictModule();
+
+
+// -------------------------------------------------------------------
+//  Fn  (Funktionen kombinieren)
+// -------------------------------------------------------------------
+fn flingFnModule() {
+    let result = null;
+
+    fn id(x) { x }
+    fn always(x) {
+        fn constant(ignored) { x }
+        constant
+    }
+    fn not(pred) {
+        fn negated(x) { !pred(x) }
+        negated
+    }
+    // compose(f, g)(x) == f(g(x))
+    fn compose(f, g) {
+        fn composed(x) { f(g(x)) }
+        composed
+    }
+    // pipe(g, f)(x) == f(g(x))  (in Lesereihenfolge)
+    fn pipe(g, f) { compose(f, g) }
+    // bind(f, a)(b) == f(a, b)
+    fn bind(f, a) {
+        fn bound(b) { f(a, b) }
+        bound
+    }
+    fn flip(f) {
+        fn flipped(a, b) { f(b, a) }
+        flipped
+    }
+    // Liste aus f(0) ... f(n - 1)
+    fn times(n, f) { List.map(List.range(0, n), f) }
+
+    {
+        id: id,
+        always: always,
+        not: not,
+        compose: compose,
+        pipe: pipe,
+        bind: bind,
+        flip: flip,
+        times: times,
+    }
+}
+const Fn = flingFnModule();
+
+
+// -------------------------------------------------------------------
+//  Globale Helfer
+// -------------------------------------------------------------------
+
+fn orElse(x, fallback) { if x == null { fallback } else { x } }
+
+// Text-Darstellung fuer jeden Wert
+fn str(x) {
+    if Type.isStr(x) { x } else { flingRepr(x) }
+}
+
+// wie str, aber Strings in Containern bekommen 'Hochkommas'
+fn flingRepr(x) {
+    let t = Type.of(x);
+    let out = "<object>";
+    let i = 0;
+    fn dictEntry(p) { str(p.key) + ": " + flingRepr(p.val) }
+    if t == "null" { out = "null" }
+    if t == "bool" { if x { out = "true" } else { out = "false" } }
+    if t == "number" { out = Str.num(x) }
+    if t == "string" { out = "'" + x + "'" }
+    if t == "array" {
+        out = "["
+        while i < x.length {
+            if i > 0 { out += ", " }
+            out += flingRepr(x[i])
+            i += 1
+        }
+        out += "]"
+    }
+    if t == "list" { out = "(" + List.join(List.map(x, flingRepr), ", ") + ")" }
+    if t == "dict" { out = "{" + List.join(List.map(x.items, dictEntry), ", ") + "}" }
+    out
+}
+
+// gibt jeden Wert lesbar aus (auch Arrays, Listen, Dicts)
+fn show(x) {
+    print(str(x))
+    x
+}
+
+// bricht das Programm mit einer Meldung ab
+fn panic(msg) {
+    print("panic: " + str(msg))
+    let abort = null;
+    abort()
+}
+
+fn assert(cond, msg) {
+    if !cond { panic("assert fehlgeschlagen: " + str(orElse(msg, "?"))) }
+    true
+}

@@ -1,5 +1,10 @@
 #include "envirments.hpp"
 #include "values.hpp"
+#include "interpreter.hpp"
+#include "../frontend/parser.hpp"
+
+#include <fstream>
+#include <sstream>
 
 using namespace fling;
 using namespace fling::runtime;
@@ -44,6 +49,39 @@ void envirment::setupStandardEnvironment(Environment& env)
             }
             std::cout << std::endl;
             return RuntimeVal::Null();
+        }),
+        true
+    );
+
+    // import("pfad/datei.fling"): fuehrt eine Fling-Datei im Scope des
+    // Aufrufers aus (auf oberster Ebene also global). Jede Datei wird nur
+    // einmal geladen; ein zweiter import derselben Datei tut nichts.
+    env.declareVar(
+        "import",
+        RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
+            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
+            static std::set<std::string> loaded;
+            if (args.empty() || args[0].type != RuntimeVal::Type::String)
+            {
+                throw fling::RuntimeError("import erwartet einen Dateipfad als String");
+            }
+            const std::string& path = args[0].str;
+            if (loaded.count(path))
+            {
+                return RuntimeVal::Boolean(false);
+            }
+            std::ifstream file{ path };
+            if (!file)
+            {
+                throw fling::RuntimeError("import: Datei nicht gefunden: " + path);
+            }
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            loaded.insert(path);
+            parser::Parser parser;
+            ast::Program program = parser.produceAST(buffer.str());
+            evaluate(program, env);
+            return RuntimeVal::Boolean(true);
         }),
         true
     );

@@ -251,6 +251,8 @@ namespace fling
                                        static_cast<Expr *>(value->clone().release()))
                                  : nullptr;
 
+                a->op = op;
+
                 return a;
             }
         };
