@@ -1,5 +1,15 @@
 ﻿cmake_minimum_required(VERSION 3.16)
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/version" FLING_PROJECT_VERSION)
+string(STRIP "${FLING_PROJECT_VERSION}" FLING_PROJECT_VERSION)
+
+if(NOT FLING_PROJECT_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR
+        "Ungültige Version in ${CMAKE_CURRENT_SOURCE_DIR}/version: "
+        "'${FLING_PROJECT_VERSION}'. Erwartet: MAJOR.MINOR.PATCH"
+    )
+endif()
+
 set(CMAKE_COLOR_MAKEFILE ON)
 
 if (POLICY CMP0141)
@@ -16,7 +26,7 @@ endif()
 
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
-project("fling-lang" LANGUAGES CXX)
+project("fling-lang" VERSION ${FLING_PROJECT_VERSION} LANGUAGES C CXX)
 
 set(FLING_SOURCES
     cpp/frontend/ast.cpp
@@ -44,6 +54,10 @@ add_library(fling STATIC
     cpp/fling.hpp
     cpp/fling_low_level.hpp
     cpp/util.hpp
+)
+
+target_compile_definitions(fling PUBLIC
+    FLING_PROJECT_VERSION="${FLING_PROJECT_VERSION}"
 )
 
 target_include_directories(fling PUBLIC

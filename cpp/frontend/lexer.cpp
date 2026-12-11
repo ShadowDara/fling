@@ -508,8 +508,9 @@ namespace fling
                         ident += current;
                         i++;
 
-                        // danach Buchstaben ODER Zahlen
-                        while (i < src.size() && isAlphaNumeric(src[i]))
+                        // danach Buchstaben, Zahlen oder Unterstriche
+                        while (i < src.size() &&
+                            (isAlphaNumeric(src[i]) || src[i] == '_'))
                         {
                             ident += src[i];
                             i++;

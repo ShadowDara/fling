@@ -54,6 +54,12 @@ void runTests()
         assertToken(tokens[2], "(", TokenType::OpenParen);
     }
 
+    {
+        std::vector<Token> tokens = tokenize("print(fling_version)");
+        assert(tokens.size() == 5); // print, (, fling_version, ), Eof
+        assertToken(tokens[2], "fling_version", TokenType::Identifier);
+    }
+
     std::cout << "Tests 1\n";
 }
 
