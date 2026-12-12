@@ -19,6 +19,7 @@ void envirment::setupStandardEnvironment(Environment& env)
 
     // fling version
     env.declareVar("fling_version", fling::runtime::RuntimeVal::String(FLING_PROJECT_VERSION), true);
+    env.declareVar("fling_builddate", fling::runtime::RuntimeVal::String(FLING_BUILD_DATE), true);
 
     // Define Print Function
     env.declareVar(
