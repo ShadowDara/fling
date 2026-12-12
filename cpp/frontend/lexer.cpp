@@ -473,9 +473,27 @@ namespace fling
                     i++; // Skip opening quote
                     while (i < src.size() && src[i] != '"')
                     {
-                        str += src[i];
-                        i++;
-                        column++;
+                        if (src[i] == '\\' && i + 1 < src.size())
+                        {
+                            char escaped = src[i + 1];
+                            i += 2;
+                            column += 2;
+                            switch (escaped)
+                            {
+                            case '"': str += '"'; break;
+                            case '\\': str += '\\'; break;
+                            case 'n': str += '\n'; break;
+                            case 'r': str += '\r'; break;
+                            case 't': str += '\t'; break;
+                            default: str += escaped; break;
+                            }
+                        }
+                        else
+                        {
+                            str += src[i];
+                            i++;
+                            column++;
+                        }
                     }
                     if (i < src.size())
                     {

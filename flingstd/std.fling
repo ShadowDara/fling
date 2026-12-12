@@ -260,11 +260,9 @@ fn flingStrModule() {
     const DIGITS = "0123456789";
     const LOWER = "abcdefghijklmnopqrstuvwxyz";
     const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    // druckbares ASCII ab 32, ohne das Anfuehrungszeichen (34),
-    // das sich in Fling-Strings nicht schreiben laesst
-    const ASCII = " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
-    // echter Tabulator und echter Zeilenumbruch (Fling kennt kein \t, \n)
-    const TAB = "$	";
+    // Druckbares ASCII von 32 bis 126
+    const ASCII = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    const TAB = "	";
     const NL = "
 ";
 
@@ -287,10 +285,10 @@ fn flingStrModule() {
     // Zeichen <-> ASCII-Code
     fn ord(c) {
         let i = find(ASCII, c);
-        if i < 0 { 0 - 1 } else { if i < 2 { i + 32 } else { i + 33 } }
+        if i < 0 { 0 - 1 } else { i + 32 }
     }
     fn chr(n) {
-        if n < 34 { ASCII[n - 32] } else { ASCII[n - 33] }
+        if (n >= 32) && (n <= 126) { ASCII[n - 32] } else { "" }
     }
 
     fn repeat(s, n) {
