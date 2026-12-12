@@ -1,0 +1,218 @@
+// json.fling - JSON-Parser in Fling (rekursiver Abstieg)
+//
+// Eingabe ist ein TOKEN-STROM, kein Text: Fling kann (noch) keine einzelnen
+// Zeichen eines Strings lesen (s[i] ist UB, es gibt kein substr/charAt),
+// ein Lexer ist deshalb in Fling selbst nicht moeglich.
+// Ein Token ist ein Objekt { k: Art, v: Text }.
+//
+// parseJson(toks) liefert ein Objekt:
+//   ok     true/false
+//   text   kompakte Neuausgabe des geparsten Werts (Strings in '...',
+//          weil Fling kein " in Strings kennt)
+//   error  Fehlertext ("" wenn ok)
+//   errPos Token-Index des Fehlers
+//   values Anzahl geparster Werte
+//   depth  maximale Schachtelungstiefe
+//
+// Hinweise zu den Fling-Grenzen: kein return (letztes Statement ist der
+// Rueckgabewert), kein else-if, kein ';' nach Ausdruecken, keine '_' in Namen.
+
+fn tok(kind, text) { {k: kind, v: text} }
+fn tStr(s) { tok("STRING", s) }
+fn tNum(s) { tok("NUMBER", s) }
+
+const LB = tok("LBRACE", "{");
+const RB = tok("RBRACE", "}");
+const LS = tok("LBRACKET", "[");
+const RS = tok("RBRACKET", "]");
+const COLON = tok("COLON", ":");
+const COMMA = tok("COMMA", ",");
+const TRUE = tok("TRUE", "true");
+const FALSE = tok("FALSE", "false");
+const NULLT = tok("NULL", "null");
+
+fn parseJson(toks) {
+  let pos = 0;
+  let failed = false;
+  let errMsg = "";
+  let errPos = 0;
+  let depth = 0;
+  let maxDepth = 0;
+  let count = 0;
+
+  // Art des aktuellen Tokens ("" hinter dem Ende)
+  fn kindAt() {
+    let t = toks[pos];
+    let r = "";
+    if t != null {
+      r = t.k
+    }
+    r
+  }
+
+  fn fail(msg) {
+    if !failed {
+      failed = true
+      errMsg = msg
+      errPos = pos
+    }
+  }
+
+  fn expect(kind, what) {
+    if kindAt() == kind {
+      pos = pos + 1
+    } else {
+      fail("expected " + what)
+    }
+  }
+
+  fn parseObject() {
+    depth = depth + 1
+    if depth > maxDepth {
+      maxDepth = depth
+    }
+    pos = pos + 1
+    let out = "{";
+    if kindAt() == "RBRACE" {
+      pos = pos + 1
+    } else {
+      let going = true;
+      let first = true;
+      while going && !failed {
+        if !first {
+          out = out + ","
+        }
+        first = false
+        if kindAt() == "STRING" {
+          out = out + "'" + toks[pos].v + "':"
+          pos = pos + 1
+          expect("COLON", "':' after key")
+          out = out + parseValue()
+        } else {
+          fail("expected string key")
+        }
+        if !failed {
+          if kindAt() == "COMMA" {
+            pos = pos + 1
+          } else {
+            going = false
+          }
+        }
+      }
+      expect("RBRACE", "',' or '}'")
+    }
+    depth = depth - 1
+    out + "}"
+  }
+
+  fn parseArray() {
+    depth = depth + 1
+    if depth > maxDepth {
+      maxDepth = depth
+    }
+    pos = pos + 1
+    let out = "[";
+    if kindAt() == "RBRACKET" {
+      pos = pos + 1
+    } else {
+      let going = true;
+      let first = true;
+      while going && !failed {
+        if !first {
+          out = out + ","
+        }
+        first = false
+        out = out + parseValue()
+        if !failed {
+          if kindAt() == "COMMA" {
+            pos = pos + 1
+          } else {
+            going = false
+          }
+        }
+      }
+      expect("RBRACKET", "',' or ']'")
+    }
+    depth = depth - 1
+    out + "]"
+  }
+
+  fn parseValue() {
+    count = count + 1
+    let k = kindAt();
+    let r = "";
+    if k == "LBRACE" {
+      r = parseObject()
+    } else {
+      if k == "LBRACKET" {
+        r = parseArray()
+      } else {
+        if k == "STRING" {
+          r = "'" + toks[pos].v + "'"
+          pos = pos + 1
+        } else {
+          if k == "NUMBER" {
+            r = toks[pos].v
+            pos = pos + 1
+          } else {
+            if k == "TRUE" || k == "FALSE" || k == "NULL" {
+              r = toks[pos].v
+              pos = pos + 1
+            } else {
+              fail("unexpected token")
+            }
+          }
+        }
+      }
+    }
+    r
+  }
+
+  let text = parseValue();
+  if !failed {
+    if pos < toks.length {
+      fail("unexpected token after value")
+    }
+  }
+  let res = { ok: !failed, text: text, error: errMsg, errPos: errPos, values: count, depth: maxDepth };
+  res
+}
+
+// ---------------------------------------------------------------- Demo
+
+fn show(label, toks) {
+  let r = parseJson(toks);
+  print("---", label)
+  print("ok:", r.ok)
+  if r.ok {
+    print(r.text)
+    print("values:", r.values, "depth:", r.depth)
+  } else {
+    print("error:", r.error, "at token", r.errPos)
+  }
+}
+
+// {"name":"fling","tags":["a","b"],"n":12.5,"ok":true,"none":null,"nested":{"x":[1,2,{"y":[]}]}}
+show("valid", [
+  LB,
+  tStr("name"), COLON, tStr("fling"), COMMA,
+  tStr("tags"), COLON, LS, tStr("a"), COMMA, tStr("b"), RS, COMMA,
+  tStr("n"), COLON, tNum("12.5"), COMMA,
+  tStr("ok"), COLON, TRUE, COMMA,
+  tStr("none"), COLON, NULLT, COMMA,
+  tStr("nested"), COLON, LB,
+    tStr("x"), COLON, LS, tNum("1"), COMMA, tNum("2"), COMMA, LB, tStr("y"), COLON, LS, RS, RB, RS,
+  RB,
+  RB
+])
+show("empty object", [LB, RB])
+show("empty array", [LS, RS])
+show("scalar", [tNum("42")])
+show("empty input", [])
+show("missing colon", [LB, tStr("a"), tNum("1"), RB])
+show("trailing comma (array)", [LS, tNum("1"), COMMA, RS])
+show("trailing comma (object)", [LB, tStr("a"), COLON, tNum("1"), COMMA, RB])
+show("unclosed array", [LS, tNum("1"), COMMA, tNum("2")])
+show("key not a string", [LB, tNum("1"), COLON, tNum("2"), RB])
+show("extra tokens", [LB, RB, tNum("1")])
+show("stray comma", [LS, COMMA, RS])
