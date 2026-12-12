@@ -67,24 +67,61 @@ void envirment::setupStandardEnvironment(Environment& env)
             static std::set<std::string> loaded;
             if (args.empty() || args[0].type != RuntimeVal::Type::String)
             {
-                throw fling::RuntimeError("import erwartet einen Dateipfad als String");
+                throw fling::RuntimeError("import erwartet einen Dateipfad als String oder einen standardlib Name");
             }
             const std::string& path = args[0].str;
             if (loaded.count(path))
             {
                 return RuntimeVal::Boolean(false);
             }
+            
+            // load intern stdlib
+            if(path.size() > 1 && path[0] == '@')
+            {
+                // check for std
+                if (path == "@std")
+                {
+                    loaded.insert(path);
+                    parser::Parser parser;
+                    ast::Program program = parser.produceAST(FLING_STD);
+
+                    evaluate(program, env);
+                }
+                // load json lin
+                else if (path == "@std_json")
+                {
+                    loaded.insert(path);
+                    parser::Parser parser;
+                    ast::Program program = parser.produceAST(FLING_STD_JSON);
+
+                    evaluate(program, env);
+                }
+
+                // error
+                else
+                {
+                    throw fling::RuntimeError("import: Standard lib part not found: " + path);
+                }
+            }
+
+            // load file for lib
             std::ifstream file{ path };
             if (!file)
             {
                 throw fling::RuntimeError("import: Datei nicht gefunden: " + path);
             }
+            
             std::stringstream buffer;
             buffer << file.rdbuf();
             loaded.insert(path);
+            
             parser::Parser parser;
+            
             ast::Program program = parser.produceAST(buffer.str());
+            
+            // evaluat the code into the envirment
             evaluate(program, env);
+            
             return RuntimeVal::Boolean(true);
         }),
         true

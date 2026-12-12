@@ -12,3 +12,4 @@ target/
 *.tgz
 
 out.html
+*.zip
