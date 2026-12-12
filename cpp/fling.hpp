@@ -12,9 +12,9 @@
 
 #include <iostream>
 #include <string>
-#include <cassert> // Für assert()
+#include <cassert> // Fï¿½r assert()
 #include <fstream>
-#include <memory> // Für std::shared_ptr
+#include <memory> // Fï¿½r std::shared_ptr
 
 namespace fling
 {

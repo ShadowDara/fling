@@ -3,27 +3,29 @@
 // Annahme: Du lädst diese Datei in deinen Interpreter (z.B. über eine native load-Funktion oder manuell).
 
 // Mathematische Funktionen
-function add(a, b) {
-    return a + b;
+fn add(a, b) {
+    a + b;
 }
 
-function sub(a, b) {
-    return a - b;
+fn sub(a, b) {
+    a - b;
 }
 
-function mul(a, b) {
-    return a * b;
+fn mul(a, b) {
+    a * b;
 }
 
-function div(a, b) {
+fn div(a, b) {
     if (b == 0) {
-        return "Error: Division by zero";
+        "Error: Division by zero";
     }
-    return a / b;
+    else {
+        a / b;
+    }
 }
 
 // Array-Hilfsfunktionen
-function array_push(arr, item) {
+fn array_push(arr, item) {
     // Simuliert push: Erstellt ein neues Array mit dem hinzugefügten Element
     let new_arr = [];
     let i = 0;
@@ -35,7 +37,7 @@ function array_push(arr, item) {
     return new_arr;
 }
 
-function array_pop(arr) {
+fn array_pop(arr) {
     // Simuliert pop: Gibt das letzte Element zurück und ein neues Array ohne es
     if (arr.length == 0) {
         return "Error: Array is empty";
@@ -50,7 +52,7 @@ function array_pop(arr) {
     return { popped: last, array: new_arr };
 }
 
-function array_map(arr, func) {
+fn array_map(arr, func) {
     // Wendet eine Funktion auf jedes Element an und gibt ein neues Array zurück
     let new_arr = [];
     let i = 0;
@@ -61,7 +63,7 @@ function array_map(arr, func) {
     return new_arr;
 }
 
-function array_filter(arr, func) {
+fn array_filter(arr, func) {
     // Filtert Elemente basierend auf einer Funktion
     let new_arr = [];
     let j = 0;
@@ -77,7 +79,7 @@ function array_filter(arr, func) {
 }
 
 // Beispiel für eine Schleifen-Hilfsfunktion
-function range(start, end) {
+fn range(start, end) {
     // Erstellt ein Array von start bis end-1
     let arr = [];
     let i = start;
@@ -90,5 +92,5 @@ function range(start, end) {
 
 // Beispiel-Nutzung in deinem Code:
 // let nums = [1, 2, 3];
-// let doubled = array_map(nums, function(x) { return x * 2; });  // [2, 4, 6]
-// let evens = array_filter(nums, function(x) { return x % 2 == 0; });  // [2]
+// let doubled = array_map(nums, fn(x) { return x * 2; });  // [2, 4, 6]
+// let evens = array_filter(nums, fn(x) { return x % 2 == 0; });  // [2]
