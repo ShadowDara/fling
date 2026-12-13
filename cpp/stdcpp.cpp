@@ -1,0 +1,119 @@
+#include "stdcpp.hpp"
+#include "runtime/envirments.hpp"
+
+#ifndef USE_COLORS_AS_MACRO
+#define USE_COLORS_AS_MACRO 1
+#endif
+
+#ifndef RM_ANSI_FROM_COLORNAME
+#define RM_ANSI_FROM_COLORNAME 1
+#endif
+
+#include "colors.hpp"
+
+using namespace fling;
+using namespace fling::runtime;
+
+namespace {
+
+void setString(RuntimeVal& object, const std::string& name, const char* value)
+{
+    object.properties[name] =
+        std::make_unique<RuntimeVal>(RuntimeVal::String(value));
+}
+
+RuntimeVal foregroundColors()
+{
+    RuntimeVal colors = RuntimeVal::Object();
+    setString(colors, "black", ANSI_BLACK);
+    setString(colors, "red", ANSI_RED);
+    setString(colors, "green", ANSI_GREEN);
+    setString(colors, "yellow", ANSI_YELLOW);
+    setString(colors, "blue", ANSI_BLUE);
+    setString(colors, "purple", ANSI_PURPLE);
+    setString(colors, "cyan", ANSI_CYAN);
+    setString(colors, "white", ANSI_WHITE);
+    return colors;
+}
+
+RuntimeVal brightForegroundColors()
+{
+    RuntimeVal colors = RuntimeVal::Object();
+    setString(colors, "black", ANSI_BRIGHT_BLACK);
+    setString(colors, "red", ANSI_BRIGHT_RED);
+    setString(colors, "green", ANSI_BRIGHT_GREEN);
+    setString(colors, "yellow", ANSI_BRIGHT_YELLOW);
+    setString(colors, "blue", ANSI_BRIGHT_BLUE);
+    setString(colors, "purple", ANSI_BRIGHT_PURPLE);
+    setString(colors, "cyan", ANSI_BRIGHT_CYAN);
+    setString(colors, "white", ANSI_BRIGHT_WHITE);
+    return colors;
+}
+
+RuntimeVal backgroundColors()
+{
+    RuntimeVal colors = RuntimeVal::Object();
+    setString(colors, "black", ANSI_BG_BLACK);
+    setString(colors, "red", ANSI_BG_RED);
+    setString(colors, "green", ANSI_BG_GREEN);
+    setString(colors, "yellow", ANSI_BG_YELLOW);
+    setString(colors, "blue", ANSI_BG_BLUE);
+    setString(colors, "purple", ANSI_BG_PURPLE);
+    setString(colors, "cyan", ANSI_BG_CYAN);
+    setString(colors, "white", ANSI_BG_WHITE);
+    return colors;
+}
+
+RuntimeVal brightBackgroundColors()
+{
+    RuntimeVal colors = RuntimeVal::Object();
+    setString(colors, "black", ANSI_BG_BRIGHT_BLACK);
+    setString(colors, "red", ANSI_BG_BRIGHT_RED);
+    setString(colors, "green", ANSI_BG_BRIGHT_GREEN);
+    setString(colors, "yellow", ANSI_BG_BRIGHT_YELLOW);
+    setString(colors, "blue", ANSI_BG_BRIGHT_BLUE);
+    setString(colors, "purple", ANSI_BG_BRIGHT_PURPLE);
+    setString(colors, "cyan", ANSI_BG_BRIGHT_CYAN);
+    setString(colors, "white", ANSI_BG_BRIGHT_WHITE);
+    return colors;
+}
+
+void setObject(RuntimeVal& parent, const std::string& name, RuntimeVal value)
+{
+    parent.properties[name] =
+        std::make_unique<RuntimeVal>(std::move(value));
+}
+
+}
+
+void load_std_color(std::shared_ptr<runtime::envirment::Environment> env)
+{
+    if (env == nullptr) return;
+
+    RuntimeVal ansi = RuntimeVal::Object();
+
+    setString(ansi, "reset", ANSI_END);
+    setString(ansi, "bold", ANSI_BOLD);
+    setString(ansi, "italic", ANSI_ITALIC);
+    setString(ansi, "underlined", ANSI_UNDERLINED);
+    setString(ansi, "notUnderlined", ANSI_NOT_UNDERLINED);
+    setString(ansi, "reverse", ANSI_REVERSE_TEXT);
+    setString(ansi, "positive", ANSI_POSITIVE_TEXT);
+
+    setObject(ansi, "fg", foregroundColors());
+    setObject(ansi, "bright", brightForegroundColors());
+    setObject(ansi, "bg", backgroundColors());
+    setObject(ansi, "bgBright", brightBackgroundColors());
+
+    RuntimeVal fg = foregroundColors();
+    setObject(ansi, "black", *fg.properties["black"]);
+    setObject(ansi, "red", *fg.properties["red"]);
+    setObject(ansi, "green", *fg.properties["green"]);
+    setObject(ansi, "yellow", *fg.properties["yellow"]);
+    setObject(ansi, "blue", *fg.properties["blue"]);
+    setObject(ansi, "purple", *fg.properties["purple"]);
+    setObject(ansi, "cyan", *fg.properties["cyan"]);
+    setObject(ansi, "white", *fg.properties["white"]);
+
+    env->declareVar("Ansi", std::move(ansi), true);
+}

@@ -38,6 +38,7 @@ set(FLING_SOURCES
     cpp/runtime/envirments.cpp
     cpp/runtime/eval/statements.cpp
     cpp/runtime/eval/expressions.cpp
+    cpp/stdcpp.cpp
 
     cpp/util.cpp
     cpp/fling.cpp

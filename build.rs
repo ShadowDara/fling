@@ -13,6 +13,7 @@ fn main() {
         .file("cpp/util.cpp")
         .file("cpp/fling.cpp")
         .file("cpp/rustffi/ffi.cpp")
+        .file("cpp/stdcpp.cpp")
         .file("cpp/frontend/lexer.cpp")
         .file("cpp/frontend/parser.cpp")
         .file("cpp/frontend/ast.cpp")

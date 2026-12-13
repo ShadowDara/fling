@@ -5,6 +5,7 @@
 - added std
 - added build date
 - added json parser
+- added color module
 
 ### fixes
 - module with big numbers fixed

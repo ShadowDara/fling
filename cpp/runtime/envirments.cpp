@@ -100,6 +100,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     return RuntimeVal::Boolean(true);
                 }
 
+                // load color lib
+                else if (path == "@std_color")
+                {
+                    loaded.insert(path);
+                    load_std_color(env);
+                    return RuntimeVal::Boolean(true);
+                }
+
                 // error
                 else
                 {
