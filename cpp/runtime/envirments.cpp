@@ -10,6 +10,8 @@ using namespace fling;
 using namespace fling::runtime;
 using namespace fling::runtime::envirment;
 
+static std::set<std::string> loaded;
+
 // Function to setup the Standard Envirment for the Language
 void envirment::setupStandardEnvironment(Environment& env)
 {
@@ -64,7 +66,6 @@ void envirment::setupStandardEnvironment(Environment& env)
         "import",
         RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
             std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-            static std::set<std::string> loaded;
             if (args.empty() || args[0].type != RuntimeVal::Type::String)
             {
                 throw fling::RuntimeError("import erwartet einen Dateipfad als String oder einen standardlib Name");
@@ -137,6 +138,21 @@ void envirment::setupStandardEnvironment(Environment& env)
         }),
         true
     );
+
+    // see all imports split by line
+    env.declareVar(
+        "import",
+        RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
+            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
+                std::string return_val;
+                
+                for (auto entry : loaded)
+                {
+                    return_val += entry + "\n";
+                }
+
+                return RuntimeVal::String(return_val);
+            }), true);
 
 #ifndef FLING_NOSTD
   
