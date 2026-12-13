@@ -45,10 +45,7 @@ namespace
                 result = rhs.number != 0 ? lhs.number / rhs.number : 0.0f;
             else if (calculation_operator == "%")
             {
-                const int divisor = toInt(rhs.number);
-                result = divisor != 0
-                    ? static_cast<float>(toInt(lhs.number) % divisor)
-                    : 0.0f;
+                result = std::fmod(lhs.number, rhs.number);
             }
 
             return RuntimeVal(result);
