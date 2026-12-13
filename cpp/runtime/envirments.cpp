@@ -141,7 +141,7 @@ void envirment::setupStandardEnvironment(Environment& env)
 
     // see all imports split by line
     env.declareVar(
-        "import",
+        "view_imports",
         RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
             std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
                 std::string return_val;
