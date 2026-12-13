@@ -188,6 +188,8 @@ fn parseJsonText(text) {
   let count = 0;
   const quote = Str.chr(34);
   const backslash = Str.chr(92);
+  // Str.chr kennt nur 32..126 und liefert sonst "" -> Steuerzeichen als Escape
+  const CR = "\r";
 
   fn fail(msg) {
     if !failed {
@@ -207,7 +209,7 @@ fn parseJsonText(text) {
 
   fn skipWhitespace() {
     let c = charAt();
-    while (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == Str.chr(13)) {
+    while (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == CR) {
       pos = pos + 1
       c = charAt()
     }
@@ -234,14 +236,22 @@ fn parseJsonText(text) {
           } else {
             let e = charAt();
             pos = pos + 1
-            if e == quote { out = out + quote
-            } else { if e == backslash { out = out + backslash
-            } else { if e == "/" { out = out + "/"
-            } else { if e == "b" { out = out + Str.chr(8)
-            } else { if e == "f" { out = out + Str.chr(12)
-            } else { if e == "n" { out = out + Str.chr(10)
-            } else { if e == "r" { out = out + Str.chr(13)
-            } else { if e == "t" { out = out + Str.chr(9)
+            if e == quote {
+              out = out + quote
+            }
+            else {
+              if e == backslash {
+                out = out + backslash
+              }
+              else {
+                if e == "/" {
+                  out = out + "/"
+                }
+                else { if e == "b" { out = out + "\b"
+            } else { if e == "f" { out = out + "\f"
+            } else { if e == "n" { out = out + Str.NL
+            } else { if e == "r" { out = out + CR
+            } else { if e == "t" { out = out + Str.TAB
             } else { if e == "u" {
               out = out + backslash + "u"
               let k = 0;
@@ -254,10 +264,10 @@ fn parseJsonText(text) {
               }
             } else {
               fail("invalid escape sequence")
-            } } } } } } } }
+            } } } } } } } } }
           }
         } else {
-          if (c == Str.chr(10)) || (c == Str.chr(13)) {
+          if (c == Str.NL) || (c == CR) {
             fail("unescaped newline in string")
           } else {
             out = out + c
@@ -278,7 +288,7 @@ fn parseJsonText(text) {
       pos = pos + 1
     }
     let digits = false;
-    while (pos < text.length) && (Str.find("0123456789", charAt()) >= 0) {
+    while (pos < text.length) && Str.isDigit(charAt()) {
       digits = true
       pos = pos + 1
     }
@@ -288,7 +298,7 @@ fn parseJsonText(text) {
       if charAt() == "." {
         pos = pos + 1
         digits = false
-        while (pos < text.length) && (Str.find("0123456789", charAt()) >= 0) {
+        while (pos < text.length) && Str.isDigit(charAt()) {
           digits = true
           pos = pos + 1
         }
@@ -302,7 +312,7 @@ fn parseJsonText(text) {
           pos = pos + 1
         }
         digits = false
-        while (pos < text.length) && (Str.find("0123456789", charAt()) >= 0) {
+        while (pos < text.length) && Str.isDigit(charAt()) {
           digits = true
           pos = pos + 1
         }
@@ -429,11 +439,11 @@ fn parseJsonText(text) {
     } else { if peek("null") {
       pos = pos + 4
       r = "null"
-    } else { if (c == "-") || (Str.find("0123456789", c) >= 0) {
+    } else { if (c == "-") || Str.isDigit(c) {
       r = parseNumber()
     } else {
       if c == "" { fail("unexpected end of input") } else { fail("unexpected character '" + c + "'") }
-    } } } } } }
+    } } } } } } }
     r
   }
 
@@ -450,7 +460,7 @@ fn parseJsonText(text) {
 
 // ---------------------------------------------------------------- Demo
 
-fn show(label, toks) {
+fn showjson(label, toks) {
   let r = parseJson(toks);
   print("---", label)
   print("ok:", r.ok)
@@ -463,7 +473,7 @@ fn show(label, toks) {
 }
 
 // {"name":"fling","tags":["a","b"],"n":12.5,"ok":true,"none":null,"nested":{"x":[1,2,{"y":[]}]}}
-show("valid", [
+showjson("valid", [
   LB,
   tStr("name"), COLON, tStr("fling"), COMMA,
   tStr("tags"), COLON, LS, tStr("a"), COMMA, tStr("b"), RS, COMMA,
@@ -475,20 +485,20 @@ show("valid", [
   RB,
   RB
 ])
-show("empty object", [LB, RB])
-show("empty array", [LS, RS])
-show("scalar", [tNum("42")])
-show("empty input", [])
-show("missing colon", [LB, tStr("a"), tNum("1"), RB])
-show("trailing comma (array)", [LS, tNum("1"), COMMA, RS])
-show("trailing comma (object)", [LB, tStr("a"), COLON, tNum("1"), COMMA, RB])
-show("unclosed array", [LS, tNum("1"), COMMA, tNum("2")])
-show("key not a string", [LB, tNum("1"), COLON, tNum("2"), RB])
-show("extra tokens", [LB, RB, tNum("1")])
-show("stray comma", [LS, COMMA, RS])
+showjson("empty object", [LB, RB])
+showjson("empty array", [LS, RS])
+showjson("scalar", [tNum("42")])
+showjson("empty input", [])
+showjson("missing colon", [LB, tStr("a"), tNum("1"), RB])
+showjson("trailing comma (array)", [LS, tNum("1"), COMMA, RS])
+showjson("trailing comma (object)", [LB, tStr("a"), COLON, tNum("1"), COMMA, RB])
+showjson("unclosed array", [LS, tNum("1"), COMMA, tNum("2")])
+showjson("key not a string", [LB, tNum("1"), COLON, tNum("2"), RB])
+showjson("extra tokens", [LB, RB, tNum("1")])
+showjson("stray comma", [LS, COMMA, RS])
 
 // Direkter Text-Parser
-fn showText(label, text) {
+fn showjsonText(label, text) {
   let r = parseJsonText(text);
   print("---", label)
   print("ok:", r.ok)
@@ -501,11 +511,11 @@ fn showText(label, text) {
 }
 
 let jq = Str.chr(34);
-showText("text valid", "{"+jq+"name"+jq+":"+jq+"fling"+jq+","+jq+"tags"+jq+":["+jq+"a"+jq+","+jq+"b"+jq+"],"+jq+"n"+jq+":12.5,"+jq+"ok"+jq+":true,"+jq+"none"+jq+":null}");
-showText("text empty object", "{}")
-showText("text empty array", "[]")
-showText("text scalar", "42")
-showText("text missing colon", "{"+jq+"a"+jq+" 1}")
-showText("text trailing comma", "[1,]")
-showText("text unclosed", "[1,2")
-showText("text invalid escape", jq+"a\\q"+jq)
+showjsonText("text valid", "{"+jq+"name"+jq+":"+jq+"fling"+jq+","+jq+"tags"+jq+":["+jq+"a"+jq+","+jq+"b"+jq+"],"+jq+"n"+jq+":12.5,"+jq+"ok"+jq+":true,"+jq+"none"+jq+":null}")
+showjsonText("text empty object", "{}")
+showjsonText("text empty array", "[]")
+showjsonText("text scalar", "42")
+showjsonText("text missing colon", "{"+jq+"a"+jq+" 1}")
+showjsonText("text trailing comma", "[1,]")
+showjsonText("text unclosed", "[1,2")
+showjsonText("text invalid escape", jq+"a\\q"+jq)

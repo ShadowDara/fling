@@ -11,6 +11,7 @@
 fn main() {
     cxx_build::bridge("src/bridge.rs")
         .file("cpp/util.cpp")
+        .file("cpp/fling.cpp")
         .file("cpp/rustffi/ffi.cpp")
         .file("cpp/frontend/lexer.cpp")
         .file("cpp/frontend/parser.cpp")

@@ -1,5 +1,16 @@
 #include "fling.hpp"
 
+#include <optional>
+#include <vector>
+
+#ifdef __unix__
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <termios.h>
+#include <unistd.h>
+#endif
+
 // fling c++
 
 
@@ -11,6 +22,225 @@ using namespace fling::runtime;
 using namespace fling::runtime::envirment;
 
 using namespace std;
+
+#ifdef __unix__
+namespace {
+
+class RawTerminal {
+public:
+    RawTerminal()
+        : enabled_(isatty(STDIN_FILENO) != 0)
+    {
+        if (!enabled_)
+            return;
+
+        if (tcgetattr(STDIN_FILENO, &original_) != 0)
+        {
+            enabled_ = false;
+            return;
+        }
+
+        termios raw = original_;
+        raw.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
+        raw.c_cc[VMIN] = 1;
+        raw.c_cc[VTIME] = 0;
+        if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0)
+            enabled_ = false;
+    }
+
+    ~RawTerminal()
+    {
+        restore();
+    }
+
+    RawTerminal(const RawTerminal&) = delete;
+    RawTerminal& operator=(const RawTerminal&) = delete;
+
+    bool enabled() const { return enabled_; }
+
+    void restore()
+    {
+        if (enabled_)
+        {
+            tcsetattr(STDIN_FILENO, TCSANOW, &original_);
+            enabled_ = false;
+        }
+    }
+
+private:
+    termios original_{};
+    bool enabled_;
+};
+
+void redrawReplLine(const std::string& prompt,
+                    const std::string& line,
+                    size_t cursor)
+{
+    std::cout << '\r' << prompt << line << "\033[K";
+    size_t moveLeft = line.size() - cursor;
+    if (moveLeft > 0)
+        std::cout << "\033[" << moveLeft << 'D';
+    std::cout.flush();
+}
+
+std::optional<std::string> readReplLine(const std::string& prompt,
+                                        std::vector<std::string>& history)
+{
+    RawTerminal terminal;
+    if (!terminal.enabled())
+        return std::nullopt;
+
+    std::string line;
+    std::string draft;
+    size_t cursor = 0;
+    size_t historyIndex = history.size();
+
+    std::cout << prompt << std::flush;
+
+    for (;;)
+    {
+        char c;
+        ssize_t count = read(STDIN_FILENO, &c, 1);
+        if (count < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            return std::nullopt;
+        }
+        if (count == 0)
+            return std::nullopt;
+
+        if (c == '\r' || c == '\n')
+        {
+            std::cout << '\n';
+            terminal.restore();
+            if (!line.empty())
+                history.push_back(line);
+            return line;
+        }
+
+        if (c == 0x04)
+        {
+            if (line.empty())
+            {
+                std::cout << '\n';
+                terminal.restore();
+                return std::nullopt;
+            }
+            continue;
+        }
+
+        if (c == 0x03)
+        {
+            line.clear();
+            cursor = 0;
+            historyIndex = history.size();
+            redrawReplLine(prompt, line, cursor);
+            continue;
+        }
+
+        if (c == 0x0c)
+        {
+            redrawReplLine(prompt, line, cursor);
+            continue;
+        }
+
+        if (c == 127 || c == 8)
+        {
+            if (cursor > 0)
+            {
+                line.erase(cursor - 1, 1);
+                cursor--;
+                redrawReplLine(prompt, line, cursor);
+            }
+            continue;
+        }
+
+        if (c == 27)
+        {
+            char sequence[3];
+            if (read(STDIN_FILENO, &sequence[0], 1) != 1)
+                continue;
+
+            if (sequence[0] == '[')
+            {
+                if (read(STDIN_FILENO, &sequence[1], 1) != 1)
+                    continue;
+
+                if (sequence[1] == 'D')
+                {
+                    if (cursor > 0)
+                    {
+                        cursor--;
+                        redrawReplLine(prompt, line, cursor);
+                    }
+                }
+                else if (sequence[1] == 'C')
+                {
+                    if (cursor < line.size())
+                    {
+                        cursor++;
+                        redrawReplLine(prompt, line, cursor);
+                    }
+                }
+                else if (sequence[1] == 'A')
+                {
+                    if (!history.empty() && historyIndex > 0)
+                    {
+                        if (historyIndex == history.size())
+                            draft = line;
+                        historyIndex--;
+                        line = history[historyIndex];
+                        cursor = line.size();
+                        redrawReplLine(prompt, line, cursor);
+                    }
+                }
+                else if (sequence[1] == 'B')
+                {
+                    if (historyIndex < history.size())
+                    {
+                        historyIndex++;
+                        if (historyIndex == history.size())
+                            line = draft;
+                        else
+                            line = history[historyIndex];
+                        cursor = line.size();
+                        redrawReplLine(prompt, line, cursor);
+                    }
+                }
+                else if (sequence[1] == 'H')
+                {
+                    cursor = 0;
+                    redrawReplLine(prompt, line, cursor);
+                }
+                else if (sequence[1] == 'F')
+                {
+                    cursor = line.size();
+                    redrawReplLine(prompt, line, cursor);
+                }
+                else if (sequence[1] == '3')
+                {
+                    if (read(STDIN_FILENO, &sequence[2], 1) == 1 &&
+                        sequence[2] == '~' && cursor < line.size())
+                    {
+                        line.erase(cursor, 1);
+                        redrawReplLine(prompt, line, cursor);
+                    }
+                }
+            }
+            continue;
+        }
+
+        if (c >= 32 && c <= 126)
+        {
+            line.insert(cursor, 1, c);
+            cursor++;
+            redrawReplLine(prompt, line, cursor);
+        }
+    }
+}
+}
+#endif
 
 void fling::reportError(const std::exception& e)
 {
@@ -62,8 +292,8 @@ bool fling::runFile(const std::string& filename)
 
 void fling::runREPL()
 {
-    // Variable for the Source Code
     std::string source;
+    std::vector<std::string> history;
 
     // Parser for the source
     Parser parser;
@@ -73,15 +303,48 @@ void fling::runREPL()
     // envirment::setupStandardEnvironment(*env);
 
     // Bei EOF (oder Lesefehler) beenden statt endlos zu laufen
-    while (std::getline(std::cin, source))
+    for (;;)
     {
+        std::optional<std::string> line;
+
+#ifdef __unix__
+        if (isatty(STDIN_FILENO))
+            line = readReplLine("fling> ", history);
+        else
+        {
+            std::cout << "fling> " << std::flush;
+            std::string fallback;
+            if (!std::getline(std::cin, fallback))
+                break;
+            line = fallback;
+        }
+#else
+        std::cout << "fling> " << std::flush;
+        std::string fallback;
+        if (!std::getline(std::cin, fallback))
+            break;
+        line = fallback;
+#endif
+
+        if (!line)
+            break;
+
+        source = *line;
+
         try
         {
+            auto start = std::chrono::high_resolution_clock::now();
+
             // Produce AST from source Code
             Program program = parser.produceAST(source);
 
             RuntimeVal result = evaluate(program, env);
-            cout << result.toString() << endl;
+
+            auto end = std::chrono::high_resolution_clock::now();
+
+            auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+            cout << result.toString() << " evaluation took " << duration.count() << " ms" << endl;
         }
         catch (const std::exception& e)
         {

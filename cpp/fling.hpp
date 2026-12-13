@@ -15,6 +15,7 @@
 #include <cassert> // F�r assert()
 #include <fstream>
 #include <memory> // F�r std::shared_ptr
+#include <chrono>
 
 namespace fling
 {

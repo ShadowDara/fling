@@ -86,8 +86,10 @@ void envirment::setupStandardEnvironment(Environment& env)
                     ast::Program program = parser.produceAST(FLING_STD);
 
                     evaluate(program, env);
+                    return RuntimeVal::Boolean(true);
                 }
-                // load json lin
+                
+                // load json lib
                 else if (path == "@std_json")
                 {
                     loaded.insert(path);
@@ -95,6 +97,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     ast::Program program = parser.produceAST(FLING_STD_JSON);
 
                     evaluate(program, env);
+                    return RuntimeVal::Boolean(true);
                 }
 
                 // error
@@ -110,7 +113,7 @@ void envirment::setupStandardEnvironment(Environment& env)
             {
                 throw fling::RuntimeError("import: Datei nicht gefunden: " + path);
             }
-            
+
             std::stringstream buffer;
             buffer << file.rdbuf();
             loaded.insert(path);
@@ -173,7 +176,7 @@ RuntimeVal Environment::declareVar(
     {
         std::string error_msg = "Can not redeclare Variable! Variable is already declared: " + varName;
 
-        //throw std::runtime_error("Variable already declared: " + varName);
+        throw std::runtime_error("Variable already declared: " + varName);
 
         std::cout << error_msg << std::endl;
 

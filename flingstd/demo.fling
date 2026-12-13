@@ -1,4 +1,4 @@
-import("flingstd/std.fling")
+import("@std")
 
 print("== Type ==")
 show(List.map(List.of([1, "a", true, null, [1, 2], List.range(0, 2), Dict.new(), {x: 1}]), Type.of))

@@ -32,6 +32,7 @@ set(FLING_SOURCES
     cpp/frontend/ast.cpp
     cpp/frontend/lexer.cpp
     cpp/frontend/parser.cpp
+    cpp/fling.cpp
 
     cpp/runtime/interpreter.cpp
     cpp/runtime/envirments.cpp
