@@ -1,521 +1,468 @@
-// json.fling - JSON-Lexer und Parser in Fling
+// ===================================================================
+//  flingstd/json.fling  -  JSON-Parser fuer die Fling-Standardbibliothek
+// ===================================================================
 //
-// parseJsonText(text) liest JSON direkt aus einem Fling-String.
-// parseJson(toks) bleibt fuer einen bereits vorlexierten Token-Strom
-// verfuegbaar.
+//  Laden (nach der std, denn das Modul nutzt Str):
+//      import("flingstd/std.fling")
+//      import("flingstd/json.fling")
 //
-// parseJsonText(text) liefert ein Objekt:
-//   ok     true/false
-//   text   kompakte Neuausgabe (JSON-Strings werden in '...' ausgegeben)
-//   error  Fehlertext ("" wenn ok)
-//   errPos Zeichenposition des Fehlers
-//   values Anzahl geparster Werte
-//   depth  maximale Schachtelungstiefe
+//  Danach steht das Modul  Json  zur Verfuegung (keine Ausgabe beim Laden).
 //
-import("flingstd/std.fling")
+// -------------------------------------------------------------------
+//  Json  (JSON-Parser; liest Text oder einen fertigen Token-Strom)
+// -------------------------------------------------------------------
+//  Json.parse(text)        liest JSON direkt aus einem Fling-String
+//  Json.parseTokens(toks)  liest einen vorlexierten Token-Strom
+//                          (Tokens baut man mit Json.token(kind, text))
+//
+//  Beide liefern ein Objekt:
+//    ok      true/false
+//    text    kompakte Neuausgabe (JSON-Strings werden in 'Hochkommas' ausgegeben)
+//    error   Fehlertext ("" wenn ok)
+//    errPos  Zeichen- bzw. Token-Position des Fehlers
+//    values  Anzahl geparster Werte
+//    depth   maximale Schachtelungstiefe
 
-// Hinweise zu den Fling-Grenzen: kein return (letztes Statement ist der
-// Rueckgabewert), kein else-if, kein ';' nach Ausdruecken, keine '_' in Namen.
+import("@std")
 
-fn tok(kind, text) { {k: kind, v: text} }
-fn tStr(s) { tok("STRING", s) }
-fn tNum(s) { tok("NUMBER", s) }
+fn flingJsonModule() {
+    let result = null;
 
-const LB = tok("LBRACE", "{");
-const RB = tok("RBRACE", "}");
-const LS = tok("LBRACKET", "[");
-const RS = tok("RBRACKET", "]");
-const COLON = tok("COLON", ":");
-const COMMA = tok("COMMA", ",");
-const TRUE = tok("TRUE", "true");
-const FALSE = tok("FALSE", "false");
-const NULLT = tok("NULL", "null");
+    // Str.chr kennt nur die Codes 32..126 und liefert sonst "" -
+    // Steuerzeichen deshalb ueber Escapes bzw. Str.TAB / Str.NL
+    fn token(kind, text) { {k: kind, v: text} }
 
-fn parseJson(toks) {
-  let pos = 0;
-  let failed = false;
-  let errMsg = "";
-  let errPos = 0;
-  let depth = 0;
-  let maxDepth = 0;
-  let count = 0;
+    fn parseTokens(toks) {
+      let pos = 0;
+      let failed = false;
+      let errMsg = "";
+      let errPos = 0;
+      let depth = 0;
+      let maxDepth = 0;
+      let count = 0;
 
-  // Art des aktuellen Tokens ("" hinter dem Ende)
-  fn kindAt() {
-    let t = toks[pos];
-    let r = "";
-    if t != null {
-      r = t.k
-    }
-    r
-  }
-
-  fn fail(msg) {
-    if !failed {
-      failed = true
-      errMsg = msg
-      errPos = pos
-    }
-  }
-
-  fn expect(kind, what) {
-    if kindAt() == kind {
-      pos = pos + 1
-    } else {
-      fail("expected " + what)
-    }
-  }
-
-  fn parseObject() {
-    depth = depth + 1
-    if depth > maxDepth {
-      maxDepth = depth
-    }
-    pos = pos + 1
-    let out = "{";
-    if kindAt() == "RBRACE" {
-      pos = pos + 1
-    } else {
-      let going = true;
-      let first = true;
-      while going && !failed {
-        if !first {
-          out = out + ","
+      // Art des aktuellen Tokens ("" hinter dem Ende)
+      fn kindAt() {
+        let t = toks[pos];
+        let r = "";
+        if t != null {
+          r = t.k
         }
-        first = false
-        if kindAt() == "STRING" {
-          out = out + "'" + toks[pos].v + "':"
-          pos = pos + 1
-          expect("COLON", "':' after key")
-          out = out + parseValue()
-        } else {
-          fail("expected string key")
-        }
+        r
+      }
+
+      fn fail(msg) {
         if !failed {
-          if kindAt() == "COMMA" {
-            pos = pos + 1
-          } else {
-            going = false
-          }
+          failed = true
+          errMsg = msg
+          errPos = pos
         }
       }
-      expect("RBRACE", "',' or '}'")
-    }
-    depth = depth - 1
-    out + "}"
-  }
 
-  fn parseArray() {
-    depth = depth + 1
-    if depth > maxDepth {
-      maxDepth = depth
-    }
-    pos = pos + 1
-    let out = "[";
-    if kindAt() == "RBRACKET" {
-      pos = pos + 1
-    } else {
-      let going = true;
-      let first = true;
-      while going && !failed {
-        if !first {
-          out = out + ","
-        }
-        first = false
-        out = out + parseValue()
-        if !failed {
-          if kindAt() == "COMMA" {
-            pos = pos + 1
-          } else {
-            going = false
-          }
-        }
-      }
-      expect("RBRACKET", "',' or ']'")
-    }
-    depth = depth - 1
-    out + "]"
-  }
-
-  fn parseValue() {
-    count = count + 1
-    let k = kindAt();
-    let r = "";
-    if k == "LBRACE" {
-      r = parseObject()
-    } else {
-      if k == "LBRACKET" {
-        r = parseArray()
-      } else {
-        if k == "STRING" {
-          r = "'" + toks[pos].v + "'"
+      fn expect(kind, what) {
+        if kindAt() == kind {
           pos = pos + 1
         } else {
-          if k == "NUMBER" {
-            r = toks[pos].v
-            pos = pos + 1
-          } else {
-            if k == "TRUE" || k == "FALSE" || k == "NULL" {
-              r = toks[pos].v
-              pos = pos + 1
-            } else {
-              fail("unexpected token")
-            }
-          }
+          fail("expected " + what)
         }
       }
-    }
-    r
-  }
 
-  let text = parseValue();
-  if !failed {
-    if pos < toks.length {
-      fail("unexpected token after value")
-    }
-  }
-  let res = { ok: !failed, text: text, error: errMsg, errPos: errPos, values: count, depth: maxDepth };
-  res
-}
-
-fn parseJsonText(text) {
-  let pos = 0;
-  let failed = false;
-  let errMsg = "";
-  let errPos = 0;
-  let depth = 0;
-  let maxDepth = 0;
-  let count = 0;
-  const quote = Str.chr(34);
-  const backslash = Str.chr(92);
-  // Str.chr kennt nur 32..126 und liefert sonst "" -> Steuerzeichen als Escape
-  const CR = "\r";
-
-  fn fail(msg) {
-    if !failed {
-      failed = true
-      errMsg = msg
-      errPos = pos
-    }
-  }
-
-  fn charAt() {
-    let c = "";
-    if pos < text.length {
-      c = text[pos]
-    }
-    c
-  }
-
-  fn skipWhitespace() {
-    let c = charAt();
-    while (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == CR) {
-      pos = pos + 1
-      c = charAt()
-    }
-  }
-
-  fn peek(word) {
-    Str.slice(text, pos, pos + word.length) == word
-  }
-
-  fn parseString() {
-    pos = pos + 1
-    let out = "";
-    let closed = false;
-    while (pos < text.length) && !closed && !failed {
-      let c = charAt();
-      if c == quote {
+      fn parseObject() {
+        depth = depth + 1
+        if depth > maxDepth {
+          maxDepth = depth
+        }
         pos = pos + 1
-        closed = true
-      } else {
-        if c == backslash {
+        let out = "{";
+        if kindAt() == "RBRACE" {
           pos = pos + 1
-          if pos >= text.length {
-            fail("unterminated escape sequence")
-          } else {
-            let e = charAt();
-            pos = pos + 1
-            if e == quote {
-              out = out + quote
-            }
-            else {
-              if e == backslash {
-                out = out + backslash
-              }
-              else {
-                if e == "/" {
-                  out = out + "/"
-                }
-                else { if e == "b" { out = out + "\b"
-            } else { if e == "f" { out = out + "\f"
-            } else { if e == "n" { out = out + Str.NL
-            } else { if e == "r" { out = out + CR
-            } else { if e == "t" { out = out + Str.TAB
-            } else { if e == "u" {
-              out = out + backslash + "u"
-              let k = 0;
-              while k < 4 {
-                if pos < text.length {
-                  out = out + charAt()
-                  pos = pos + 1
-                }
-                k = k + 1
-              }
-            } else {
-              fail("invalid escape sequence")
-            } } } } } } } } }
-          }
         } else {
-          if (c == Str.NL) || (c == CR) {
-            fail("unescaped newline in string")
-          } else {
-            out = out + c
-            pos = pos + 1
-          }
-        }
-      }
-    }
-    if !closed && !failed {
-      fail("unterminated string")
-    }
-    out
-  }
-
-  fn parseNumber() {
-    let start = pos;
-    if charAt() == "-" {
-      pos = pos + 1
-    }
-    let digits = false;
-    while (pos < text.length) && Str.isDigit(charAt()) {
-      digits = true
-      pos = pos + 1
-    }
-    if !digits {
-      fail("invalid number")
-    } else {
-      if charAt() == "." {
-        pos = pos + 1
-        digits = false
-        while (pos < text.length) && Str.isDigit(charAt()) {
-          digits = true
-          pos = pos + 1
-        }
-        if !digits {
-          fail("invalid number fraction")
-        }
-      }
-      if (charAt() == "e") || (charAt() == "E") {
-        pos = pos + 1
-        if (charAt() == "+") || (charAt() == "-") {
-          pos = pos + 1
-        }
-        digits = false
-        while (pos < text.length) && Str.isDigit(charAt()) {
-          digits = true
-          pos = pos + 1
-        }
-        if !digits {
-          fail("invalid number exponent")
-        }
-      }
-    }
-    Str.slice(text, start, pos)
-  }
-
-  fn parseObject() {
-    depth = depth + 1
-    if depth > maxDepth {
-      maxDepth = depth
-    }
-    pos = pos + 1
-    skipWhitespace()
-    let out = "{";
-    if charAt() == "}" {
-      pos = pos + 1
-    } else {
-      let going = true;
-      let first = true;
-      while going && !failed {
-        skipWhitespace()
-        if !first {
-          out = out + ","
-        }
-        first = false
-        if charAt() == quote {
-          let key = parseString();
-          if !failed {
-            out = out + "'" + key + "':"
-            skipWhitespace()
-            if charAt() == ":" {
+          let going = true;
+          let first = true;
+          while going && !failed {
+            if !first {
+              out = out + ","
+            }
+            first = false
+            if kindAt() == "STRING" {
+              out = out + "'" + toks[pos].v + "':"
               pos = pos + 1
-              skipWhitespace()
+              expect("COLON", "':' after key")
               out = out + parseValue()
             } else {
-              fail("expected ':' after key")
+              fail("expected string key")
+            }
+            if !failed {
+              if kindAt() == "COMMA" {
+                pos = pos + 1
+              } else {
+                going = false
+              }
             }
           }
+          expect("RBRACE", "',' or '}'")
+        }
+        depth = depth - 1
+        out + "}"
+      }
+
+      fn parseArray() {
+        depth = depth + 1
+        if depth > maxDepth {
+          maxDepth = depth
+        }
+        pos = pos + 1
+        let out = "[";
+        if kindAt() == "RBRACKET" {
+          pos = pos + 1
         } else {
-          fail("expected string key")
+          let going = true;
+          let first = true;
+          while going && !failed {
+            if !first {
+              out = out + ","
+            }
+            first = false
+            out = out + parseValue()
+            if !failed {
+              if kindAt() == "COMMA" {
+                pos = pos + 1
+              } else {
+                going = false
+              }
+            }
+          }
+          expect("RBRACKET", "',' or ']'")
         }
-        if !failed {
-          skipWhitespace()
-          if charAt() == "," {
-            pos = pos + 1
+        depth = depth - 1
+        out + "]"
+      }
+
+      fn parseValue() {
+        count = count + 1
+        let k = kindAt();
+        let r = "";
+        if k == "LBRACE" {
+          r = parseObject()
+        } else {
+          if k == "LBRACKET" {
+            r = parseArray()
           } else {
-            going = false
+            if k == "STRING" {
+              r = "'" + toks[pos].v + "'"
+              pos = pos + 1
+            } else {
+              if k == "NUMBER" {
+                r = toks[pos].v
+                pos = pos + 1
+              } else {
+                if k == "TRUE" || k == "FALSE" || k == "NULL" {
+                  r = toks[pos].v
+                  pos = pos + 1
+                } else {
+                  fail("unexpected token")
+                }
+              }
+            }
           }
         }
+        r
       }
-      skipWhitespace()
-      if charAt() == "}" {
-        pos = pos + 1
-      } else {
-        fail("expected ',' or '}'")
-      }
-    }
-    depth = depth - 1
-    out + "}"
-  }
 
-  fn parseArray() {
-    depth = depth + 1
-    if depth > maxDepth {
-      maxDepth = depth
+      let text = parseValue();
+      if !failed {
+        if pos < toks.length {
+          fail("unexpected token after value")
+        }
+      }
+      let res = { ok: !failed, text: text, error: errMsg, errPos: errPos, values: count, depth: maxDepth };
+      res
     }
-    pos = pos + 1
-    skipWhitespace()
-    let out = "[";
-    if charAt() == "]" {
-      pos = pos + 1
-    } else {
-      let going = true;
-      let first = true;
-      while going && !failed {
+
+    fn parse(text) {
+      let pos = 0;
+      let failed = false;
+      let errMsg = "";
+      let errPos = 0;
+      let depth = 0;
+      let maxDepth = 0;
+      let count = 0;
+      const quote = Str.chr(34);
+      const backslash = Str.chr(92);
+      // Str.chr kennt nur 32..126 und liefert sonst "" -> Steuerzeichen als Escape
+      const CR = "\r";
+
+      fn fail(msg) {
+        if !failed {
+          failed = true
+          errMsg = msg
+          errPos = pos
+        }
+      }
+
+      fn charAt() {
+        let c = "";
+        if pos < text.length {
+          c = text[pos]
+        }
+        c
+      }
+
+      fn skipWhitespace() {
+        let c = charAt();
+        while (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == CR) {
+          pos = pos + 1
+          c = charAt()
+        }
+      }
+
+      fn peek(word) {
+        Str.slice(text, pos, pos + word.length) == word
+      }
+
+      fn parseString() {
+        pos = pos + 1
+        let out = "";
+        let closed = false;
+        while (pos < text.length) && !closed && !failed {
+          let c = charAt();
+          if c == quote {
+            pos = pos + 1
+            closed = true
+          } else {
+            if c == backslash {
+              pos = pos + 1
+              if pos >= text.length {
+                fail("unterminated escape sequence")
+              } else {
+                let e = charAt();
+                pos = pos + 1
+                if e == quote {
+                  out = out + quote
+                }
+                else {
+                  if e == backslash {
+                    out = out + backslash
+                  }
+                  else {
+                    if e == "/" {
+                      out = out + "/"
+                    }
+                    else { if e == "b" { out = out + "\b"
+                } else { if e == "f" { out = out + "\f"
+                } else { if e == "n" { out = out + Str.NL
+                } else { if e == "r" { out = out + CR
+                } else { if e == "t" { out = out + Str.TAB
+                } else { if e == "u" {
+                  out = out + backslash + "u"
+                  let k = 0;
+                  while k < 4 {
+                    if pos < text.length {
+                      out = out + charAt()
+                      pos = pos + 1
+                    }
+                    k = k + 1
+                  }
+                } else {
+                  fail("invalid escape sequence")
+                } } } } } } } } }
+              }
+            } else {
+              if (c == Str.NL) || (c == CR) {
+                fail("unescaped newline in string")
+              } else {
+                out = out + c
+                pos = pos + 1
+              }
+            }
+          }
+        }
+        if !closed && !failed {
+          fail("unterminated string")
+        }
+        out
+      }
+
+      fn parseNumber() {
+        let start = pos;
+        if charAt() == "-" {
+          pos = pos + 1
+        }
+        let digits = false;
+        while (pos < text.length) && Str.isDigit(charAt()) {
+          digits = true
+          pos = pos + 1
+        }
+        if !digits {
+          fail("invalid number")
+        } else {
+          if charAt() == "." {
+            pos = pos + 1
+            digits = false
+            while (pos < text.length) && Str.isDigit(charAt()) {
+              digits = true
+              pos = pos + 1
+            }
+            if !digits {
+              fail("invalid number fraction")
+            }
+          }
+          if (charAt() == "e") || (charAt() == "E") {
+            pos = pos + 1
+            if (charAt() == "+") || (charAt() == "-") {
+              pos = pos + 1
+            }
+            digits = false
+            while (pos < text.length) && Str.isDigit(charAt()) {
+              digits = true
+              pos = pos + 1
+            }
+            if !digits {
+              fail("invalid number exponent")
+            }
+          }
+        }
+        Str.slice(text, start, pos)
+      }
+
+      fn parseObject() {
+        depth = depth + 1
+        if depth > maxDepth {
+          maxDepth = depth
+        }
+        pos = pos + 1
         skipWhitespace()
-        if !first {
-          out = out + ","
-        }
-        first = false
-        out = out + parseValue()
-        if !failed {
+        let out = "{";
+        if charAt() == "}" {
+          pos = pos + 1
+        } else {
+          let going = true;
+          let first = true;
+          while going && !failed {
+            skipWhitespace()
+            if !first {
+              out = out + ","
+            }
+            first = false
+            if charAt() == quote {
+              let key = parseString();
+              if !failed {
+                out = out + "'" + key + "':"
+                skipWhitespace()
+                if charAt() == ":" {
+                  pos = pos + 1
+                  skipWhitespace()
+                  out = out + parseValue()
+                } else {
+                  fail("expected ':' after key")
+                }
+              }
+            } else {
+              fail("expected string key")
+            }
+            if !failed {
+              skipWhitespace()
+              if charAt() == "," {
+                pos = pos + 1
+              } else {
+                going = false
+              }
+            }
+          }
           skipWhitespace()
-          if charAt() == "," {
+          if charAt() == "}" {
             pos = pos + 1
           } else {
-            going = false
+            fail("expected ',' or '}'")
           }
         }
+        depth = depth - 1
+        out + "}"
       }
-      skipWhitespace()
-      if charAt() == "]" {
+
+      fn parseArray() {
+        depth = depth + 1
+        if depth > maxDepth {
+          maxDepth = depth
+        }
         pos = pos + 1
-      } else {
-        fail("expected ',' or ']'")
+        skipWhitespace()
+        let out = "[";
+        if charAt() == "]" {
+          pos = pos + 1
+        } else {
+          let going = true;
+          let first = true;
+          while going && !failed {
+            skipWhitespace()
+            if !first {
+              out = out + ","
+            }
+            first = false
+            out = out + parseValue()
+            if !failed {
+              skipWhitespace()
+              if charAt() == "," {
+                pos = pos + 1
+              } else {
+                going = false
+              }
+            }
+          }
+          skipWhitespace()
+          if charAt() == "]" {
+            pos = pos + 1
+          } else {
+            fail("expected ',' or ']'")
+          }
+        }
+        depth = depth - 1
+        out + "]"
       }
+
+      fn parseValue() {
+        count = count + 1
+        skipWhitespace()
+        let c = charAt();
+        let r = "";
+        if c == "{" {
+          r = parseObject()
+        } else { if c == "[" {
+          r = parseArray()
+        } else { if c == quote {
+          r = "'" + parseString() + "'"
+        } else { if peek("true") {
+          pos = pos + 4
+          r = "true"
+        } else { if peek("false") {
+          pos = pos + 5
+          r = "false"
+        } else { if peek("null") {
+          pos = pos + 4
+          r = "null"
+        } else { if (c == "-") || Str.isDigit(c) {
+          r = parseNumber()
+        } else {
+          if c == "" { fail("unexpected end of input") } else { fail("unexpected character '" + c + "'") }
+        } } } } } } }
+        r
+      }
+
+      let textResult = parseValue();
+      if !failed {
+        skipWhitespace()
+        if pos < text.length {
+          fail("unexpected content after value")
+        }
+      }
+      let res = { ok: !failed, text: textResult, error: errMsg, errPos: errPos, values: count, depth: maxDepth };
+      res
     }
-    depth = depth - 1
-    out + "]"
-  }
 
-  fn parseValue() {
-    count = count + 1
-    skipWhitespace()
-    let c = charAt();
-    let r = "";
-    if c == "{" {
-      r = parseObject()
-    } else { if c == "[" {
-      r = parseArray()
-    } else { if c == quote {
-      r = "'" + parseString() + "'"
-    } else { if peek("true") {
-      pos = pos + 4
-      r = "true"
-    } else { if peek("false") {
-      pos = pos + 5
-      r = "false"
-    } else { if peek("null") {
-      pos = pos + 4
-      r = "null"
-    } else { if (c == "-") || Str.isDigit(c) {
-      r = parseNumber()
-    } else {
-      if c == "" { fail("unexpected end of input") } else { fail("unexpected character '" + c + "'") }
-    } } } } } } }
-    r
-  }
-
-  let textResult = parseValue();
-  if !failed {
-    skipWhitespace()
-    if pos < text.length {
-      fail("unexpected content after value")
+    {
+        parse: parse,
+        parseTokens: parseTokens,
+        token: token,
     }
-  }
-  let res = { ok: !failed, text: textResult, error: errMsg, errPos: errPos, values: count, depth: maxDepth };
-  res
 }
-
-// ---------------------------------------------------------------- Demo
-
-fn showjson(label, toks) {
-  let r = parseJson(toks);
-  print("---", label)
-  print("ok:", r.ok)
-  if r.ok {
-    print(r.text)
-    print("values:", r.values, "depth:", r.depth)
-  } else {
-    print("error:", r.error, "at token", r.errPos)
-  }
-}
-
-// {"name":"fling","tags":["a","b"],"n":12.5,"ok":true,"none":null,"nested":{"x":[1,2,{"y":[]}]}}
-showjson("valid", [
-  LB,
-  tStr("name"), COLON, tStr("fling"), COMMA,
-  tStr("tags"), COLON, LS, tStr("a"), COMMA, tStr("b"), RS, COMMA,
-  tStr("n"), COLON, tNum("12.5"), COMMA,
-  tStr("ok"), COLON, TRUE, COMMA,
-  tStr("none"), COLON, NULLT, COMMA,
-  tStr("nested"), COLON, LB,
-    tStr("x"), COLON, LS, tNum("1"), COMMA, tNum("2"), COMMA, LB, tStr("y"), COLON, LS, RS, RB, RS,
-  RB,
-  RB
-])
-showjson("empty object", [LB, RB])
-showjson("empty array", [LS, RS])
-showjson("scalar", [tNum("42")])
-showjson("empty input", [])
-showjson("missing colon", [LB, tStr("a"), tNum("1"), RB])
-showjson("trailing comma (array)", [LS, tNum("1"), COMMA, RS])
-showjson("trailing comma (object)", [LB, tStr("a"), COLON, tNum("1"), COMMA, RB])
-showjson("unclosed array", [LS, tNum("1"), COMMA, tNum("2")])
-showjson("key not a string", [LB, tNum("1"), COLON, tNum("2"), RB])
-showjson("extra tokens", [LB, RB, tNum("1")])
-showjson("stray comma", [LS, COMMA, RS])
-
-// Direkter Text-Parser
-fn showjsonText(label, text) {
-  let r = parseJsonText(text);
-  print("---", label)
-  print("ok:", r.ok)
-  if r.ok {
-    print(r.text)
-    print("values:", r.values, "depth:", r.depth)
-  } else {
-    print("error:", r.error, "at character", r.errPos)
-  }
-}
-
-let jq = Str.chr(34);
-showjsonText("text valid", "{"+jq+"name"+jq+":"+jq+"fling"+jq+","+jq+"tags"+jq+":["+jq+"a"+jq+","+jq+"b"+jq+"],"+jq+"n"+jq+":12.5,"+jq+"ok"+jq+":true,"+jq+"none"+jq+":null}")
-showjsonText("text empty object", "{}")
-showjsonText("text empty array", "[]")
-showjsonText("text scalar", "42")
-showjsonText("text missing colon", "{"+jq+"a"+jq+" 1}")
-showjsonText("text trailing comma", "[1,]")
-showjsonText("text unclosed", "[1,2")
-showjsonText("text invalid escape", jq+"a\\q"+jq)
+const Json = flingJsonModule();

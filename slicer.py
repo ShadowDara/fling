@@ -17,7 +17,7 @@ def main():
 
     with open("cpp/std.hpp", "w") as c:
         c.write("""#pragma once
-        
+
 #define FLING_STD flingstd
 
 #define FLING_STD_JSON flingstdjson
@@ -30,10 +30,10 @@ def main():
         c.write(";\n")
 
         c.write("\nconstexpr char flingstdjson[] =\n")
-        
+
         for chunk in chunks2:
             c.write(json.dumps(chunk) + "\n")
-        
+
         c.write(";\n")
 
 
