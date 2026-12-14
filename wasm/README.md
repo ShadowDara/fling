@@ -29,7 +29,6 @@ string-based API:
 
 - [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
   (`emcc` on `PATH`, or the `EMSDK` environment variable pointing at the SDK).
-  Your machine already has it at `D:\emsdk` (v6.0.2).
 - Node.js >= 18.
 
 ## Build
