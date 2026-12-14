@@ -29,4 +29,4 @@ runp:
 mrun:
 	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
 	cmake --build dbuild --target macro-tets
-	./build/macro-tets
+	./dbuild/macro-tets
