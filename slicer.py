@@ -12,7 +12,7 @@ def format(name: str):
 
 
 def main():
-    with open("cpp/std.hpp", "w") as c:
+    with open("cpp/std/std.hpp", "w") as c:
         c.write("""#pragma once
 
 #define FLING_STD flingstd

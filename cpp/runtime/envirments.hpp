@@ -10,8 +10,9 @@
 #include <iostream>
 
 #include "values.hpp"
-#include "../std.hpp"
-#include "../stdcpp.hpp"
+#include "../std/std.hpp"
+#include "../std/stdcpp.hpp"
+#include "../std/stdmanager.hpp"
 
 #include "../settings.hpp"
 

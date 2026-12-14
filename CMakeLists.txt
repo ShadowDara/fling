@@ -38,7 +38,8 @@ set(FLING_SOURCES
     cpp/runtime/envirments.cpp
     cpp/runtime/eval/statements.cpp
     cpp/runtime/eval/expressions.cpp
-    cpp/stdcpp.cpp
+    cpp/std/stdcpp.cpp
+    cpp/std/stdmanager.cpp
 
     cpp/util.cpp
     cpp/fling.cpp
@@ -80,6 +81,17 @@ add_executable(fling-lang
 target_link_libraries(fling-lang PRIVATE fling)
 
 set_target_properties(fling-lang PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+)
+
+add_executable(low-level-std-example
+    examples/low_level_std.cpp
+)
+
+target_link_libraries(low-level-std-example PRIVATE fling)
+
+set_target_properties(low-level-std-example PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )

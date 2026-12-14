@@ -43,9 +43,60 @@ if (host && host->type == fling::runtime::RuntimeVal::Type::String)
 }
 ```
 
+Pure Fling code can be registered as a std part as well:
+
+```cpp
+fling::low_level::addStdFlingPart("fling_helpers", R"(
+    fn doubleNumber(x) {
+        x * 2
+    }
+)");
+
+fling::low_level::execute(vm, R"(
+    import("@fling_helpers");
+    print(doubleNumber(21));
+)");
+```
+
 `getValue` returns `std::nullopt` when the variable does not exist. Otherwise,
 it returns a copy of the low-level `RuntimeVal`, whose `type` and corresponding
 value field can be inspected.
+
+Additional C++ functions can be registered together under one Fling
+standard-library import name:
+
+```cpp
+#include "fling_low_level.hpp"
+
+auto vm = fling::low_level::createVM();
+
+fling::low_level::addStdNativePart("host", {
+    {
+        "hostGreeting",
+        [](const std::vector<fling::runtime::RuntimeVal>& args,
+           std::shared_ptr<fling::runtime::envirment::Environment>) {
+            return fling::runtime::RuntimeVal::String(
+                args.empty() ? "hello" : "hello " + args[0].str);
+        }
+    },
+    {
+        "hostName",
+        [](const std::vector<fling::runtime::RuntimeVal>&,
+           std::shared_ptr<fling::runtime::envirment::Environment>) {
+            return fling::runtime::RuntimeVal::String("example-host");
+        }
+    }
+});
+
+fling::low_level::execute(vm, R"(
+    import("@host");
+    print(hostGreeting("from C++"));
+    print(hostName());
+)");
+```
+
+The complete executable example is at
+[`examples/low_level_std.cpp`](/home/samu/fling/examples/low_level_std.cpp).
 
 ## TODO
 

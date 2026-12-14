@@ -109,6 +109,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     return RuntimeVal::Boolean(true);
                 }
 
+                // Low-level C++ code and embedders can register additional
+                // @std-* modules through fling::stdlib::stdManager().
+                else if (fling::stdlib::stdManager().loadPart(path, env))
+                {
+                    loaded.insert(path);
+                    return RuntimeVal::Boolean(true);
+                }
+
                 // error
                 else
                 {
