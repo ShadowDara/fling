@@ -13,14 +13,15 @@
 - changed `%` to work on floats (`fmod`)
 
 ### fixes
+- regenerated `cpp/std/std.hpp` (build was broken by an empty `___intern_runner`)
+- `;` inside `if`/`while`/function blocks no longer crashes
+- `print` writes top-level strings raw and separates arguments with a space (`println` printed `"\n"` literally)
+- `Math.trunc`/`floor`/`ceil`/`round` and number output of the std fixed via native `native_trunc`
 - module with big numbers fixed
 - string literals are no longer parsed as operators
 - REPL stops on end of input
 
 ### known issues
-- source does not compile (`stdcpp.cpp`)
-- `;` inside `if`/`while` blocks crashes
-- `Math.trunc`/`floor`/`ceil`/`round` and number output of the std are wrong
 - std can only be loaded in one VM per process
 
 ## 0.2.0

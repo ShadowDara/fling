@@ -15,6 +15,7 @@ count += 2
 
 ## Control flow
 ```fling
+let count = 3;
 if count > 2 {
     print("big")
 } else {
@@ -24,14 +25,14 @@ while count > 0 {
     count -= 1
 }
 ```
-No `else if`, `for`, `break` or `continue`. Do not use `;` after expressions inside these blocks (bug K2).
+No `else if`, `for`, `break` or `continue`.
 
 ## Functions
 The last expression is the return value. Closures and recursion (depth 1000) work.
 
 ## Modules
 `import("@std")`, `@std_json`, `@std_color`, `@base`, or a file path.
-`print` adds no newline; use `println` from `@base`.
+`print` adds no newline (several arguments are separated by a space); use `println` from `@base` for a trailing newline.
 
 ## Embedding
 C++, C, Rust (cxx) and WebAssembly.

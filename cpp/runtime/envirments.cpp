@@ -110,9 +110,24 @@ void envirment::setupStandardEnvironment(Environment& env)
                        [](const std::vector<RuntimeVal>& args,
                           std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
                        {
+                           bool first = true;
                            for (const auto& arg : args)
                            {
-                               printRuntimeValue(std::cout, arg);
+                               if (!first)
+                               {
+                                   std::cout << ' ';
+                               }
+                               first = false;
+                               // Top-Level-Strings roh ausgeben, verschachtelte
+                               // Strings (in Arrays/Objekten) in Anfuehrungszeichen.
+                               if (arg.type == RuntimeVal::Type::String)
+                               {
+                                   std::cout << arg.str;
+                               }
+                               else
+                               {
+                                   printRuntimeValue(std::cout, arg);
+                               }
                            }
                            return RuntimeVal::Null();
                        }),

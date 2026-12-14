@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 #include "runtime/values.hpp"
 #include "../runtime/interpreter.hpp"
 #include "../frontend/parser.hpp"

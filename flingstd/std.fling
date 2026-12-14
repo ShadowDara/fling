@@ -92,10 +92,8 @@ fn flingMathModule() {
     fn max(a, b) { if a > b { a } else { b } }
     fn clamp(x, lo, hi) { min(max(x, lo), hi) }
 
-    // % rechnet intern mit int und schneidet so die Nachkommastellen ab
-    fn trunc(x) {
-        if abs(x) >= 1000000000 { x } else { x % 1000000000 }
-    }
+    // % ist fmod und schneidet nicht ab -> natives trunc benutzen
+    fn trunc(x) { native_trunc(x) }
     fn floor(x) {
         let t = trunc(x);
         if x < t { t - 1 } else { t }

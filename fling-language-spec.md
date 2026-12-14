@@ -38,7 +38,7 @@ Primary    := Name | Number | String | "(" Expression ")"
 
 - Objekte: `{ a: 1, b, c: 2 }`. Schlüssel sind Namen. Kurzform `b` braucht ein folgendes Komma.
 - Nach einem Aufruf ist kein `.` oder `[…]` möglich.
-- `;` nach Ausdrücken ist auf oberster Ebene und direkt in Funktionskörpern erlaubt. **In `if`/`while`-Blöcken vermeiden (K2/K3).**
+- `;` nach Ausdrücken ist überall erlaubt (auch in `if`/`while`-Blöcken und Funktionskörpern).
 
 ## 3. Semantik
 
@@ -62,14 +62,14 @@ Primary    := Name | Number | String | "(" Expression ")"
 
 | Aufruf | Verhalten |
 |---|---|
-| `print(…)` | Argumente mit Leerzeichen, **ohne** Zeilenumbruch; keine Arrays |
+| `print(…)` | Argumente mit Leerzeichen getrennt, **ohne** Zeilenumbruch; Strings roh, in Arrays/Objekten in Anführungszeichen |
 | `import("datei")` | führt Datei im Scope des Aufrufers aus, einmal pro Prozess; relativ zum Arbeitsverzeichnis |
 | `import("@std")` | `Type`, `Math`, `Str`, `List`, `Dict`, `Fn`, `str`, `show`, `assert`, `panic`, `orElse` |
 | `import("@std_json")` | `Json.parse`, `Json.parseTokens`, `Json.token` (lädt `@std`) |
 | `import("@std_color")` | `Ansi` |
 | `import("@base")` | `println`, `fling_version`, `fling_builddate`, `view_imports` |
 
-`println(x)` gibt `x`, ein Leerzeichen, den Umbruch und ein weiteres Leerzeichen aus. Bekannte std-Fehler: K4, K5.
+`println(x)` gibt `x` gefolgt von einem Zeilenumbruch aus. Bekannter std-Fehler: K5.
 
 ## 5. Fehlerklassen
 

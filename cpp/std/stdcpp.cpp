@@ -157,4 +157,19 @@ void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
                            return RuntimeVal::String(return_val);
                        }),
                    true);
+
+    // Natives trunc (schneidet Nachkommastellen ab); wird von Math.trunc der std
+    // benutzt, weil % jetzt fmod-Semantik hat und nicht mehr abschneidet.
+    env.declareVar("native_trunc",
+                   RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           if (args.empty() || args[0].type != RuntimeVal::Type::Number)
+                           {
+                               return RuntimeVal::Null();
+                           }
+                           return RuntimeVal::Number(std::trunc(args[0].number));
+                       }),
+                   true);
 }

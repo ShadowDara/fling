@@ -24,8 +24,6 @@ manipulation and scripting.
 
 ## Quick start
 
-> **Note:** the current source does not compile (see `Fling – Fehleranalyse.md`, K1).
-
 ```sh
 make build
 ./build/fling-lang script.fling   # run files
@@ -118,7 +116,7 @@ The complete executable example is at
 
 ## TODO
 
-- Fix the build and the critical bugs K1-K5
+- Fix critical bug K5 (std loadable in only one VM per process)
 - Index-based parser (currently O(n^2))
 - Assignment to array elements and object properties
 - Bit shift operators

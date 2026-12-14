@@ -129,7 +129,11 @@ namespace fling
             while (this->at().type != lexer::TokenType::CloseCurlyBrace &&
                    this->at().type != lexer::TokenType::Eof)
             {
-                block->body.push_back(this->parse_stmt());
+                auto stmt = this->parse_stmt();
+                if (stmt)
+                {
+                    block->body.push_back(std::move(stmt));
+                }
             }
 
             this->expect(lexer::TokenType::CloseCurlyBrace,
@@ -218,7 +222,11 @@ namespace fling
             while (this->at().type != lexer::TokenType::Eof &&
                    this->at().type != lexer::TokenType::CloseCurlyBrace)
             {
-                body.push_back(std::move(this->parse_stmt()));
+                auto stmt = this->parse_stmt();
+                if (stmt)
+                {
+                    body.push_back(std::move(stmt));
+                }
             }
 
             // End of function Body
