@@ -109,6 +109,14 @@ namespace fling
                 return parse_fn_declaration();
             }
 
+            // Skip semicolon;
+            case fling::lexer::TokenType::Semicolon:
+            {
+                // remove semicolon
+                this->eat();
+                return nullptr;
+            }
+
             // Default
             default:
             { // For now, we only parse expressions (identifiers / literals)
@@ -819,20 +827,10 @@ namespace fling
                                   tk.column);
             }
 
-            // Skip semicolon;
-            case fling::lexer::TokenType::Semicolon:
-            {
-                // remove semicolon
-                this->eat();
-            }
-
             // Default Type for Unexpected Tokens
             default:
             {
                 cout << "Unexpected Token found during Parsing: " << this->at() << endl;
-
-                // Remove the Error
-                this->eat();
 
                 throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"", tk.line, tk.column);
             }
@@ -864,6 +862,8 @@ namespace fling
             while (this->not_eof())
             {
                 auto stmt = parse_stmt();
+
+                // null check
                 if (stmt)
                 {
                     program.body.push_back(std::move(stmt));

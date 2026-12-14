@@ -14,83 +14,85 @@
 using namespace fling;
 using namespace fling::runtime;
 
-namespace fling_colors{
-
-void setString(RuntimeVal& object, const std::string& name, const char* value)
+namespace fling_colors
 {
-    object.properties[name] =
-        std::make_unique<RuntimeVal>(RuntimeVal::String(value));
-}
 
-RuntimeVal foregroundColors()
-{
-    RuntimeVal colors = RuntimeVal::Object();
-    setString(colors, "black", ANSI_BLACK);
-    setString(colors, "red", ANSI_RED);
-    setString(colors, "green", ANSI_GREEN);
-    setString(colors, "yellow", ANSI_YELLOW);
-    setString(colors, "blue", ANSI_BLUE);
-    setString(colors, "purple", ANSI_PURPLE);
-    setString(colors, "cyan", ANSI_CYAN);
-    setString(colors, "white", ANSI_WHITE);
-    return colors;
-}
+    void setString(RuntimeVal& object, const std::string& name, const char* value)
+    {
+        object.properties[name] = std::make_unique<RuntimeVal>(RuntimeVal::String(value));
+    }
 
-RuntimeVal brightForegroundColors()
-{
-    RuntimeVal colors = RuntimeVal::Object();
-    setString(colors, "black", ANSI_BRIGHT_BLACK);
-    setString(colors, "red", ANSI_BRIGHT_RED);
-    setString(colors, "green", ANSI_BRIGHT_GREEN);
-    setString(colors, "yellow", ANSI_BRIGHT_YELLOW);
-    setString(colors, "blue", ANSI_BRIGHT_BLUE);
-    setString(colors, "purple", ANSI_BRIGHT_PURPLE);
-    setString(colors, "cyan", ANSI_BRIGHT_CYAN);
-    setString(colors, "white", ANSI_BRIGHT_WHITE);
-    return colors;
-}
+    RuntimeVal foregroundColors()
+    {
+        RuntimeVal colors = RuntimeVal::Object();
+        setString(colors, "black", ANSI_BLACK);
+        setString(colors, "red", ANSI_RED);
+        setString(colors, "green", ANSI_GREEN);
+        setString(colors, "yellow", ANSI_YELLOW);
+        setString(colors, "blue", ANSI_BLUE);
+        setString(colors, "purple", ANSI_PURPLE);
+        setString(colors, "cyan", ANSI_CYAN);
+        setString(colors, "white", ANSI_WHITE);
+        return colors;
+    }
 
-RuntimeVal backgroundColors()
-{
-    RuntimeVal colors = RuntimeVal::Object();
-    setString(colors, "black", ANSI_BG_BLACK);
-    setString(colors, "red", ANSI_BG_RED);
-    setString(colors, "green", ANSI_BG_GREEN);
-    setString(colors, "yellow", ANSI_BG_YELLOW);
-    setString(colors, "blue", ANSI_BG_BLUE);
-    setString(colors, "purple", ANSI_BG_PURPLE);
-    setString(colors, "cyan", ANSI_BG_CYAN);
-    setString(colors, "white", ANSI_BG_WHITE);
-    return colors;
-}
+    RuntimeVal brightForegroundColors()
+    {
+        RuntimeVal colors = RuntimeVal::Object();
+        setString(colors, "black", ANSI_BRIGHT_BLACK);
+        setString(colors, "red", ANSI_BRIGHT_RED);
+        setString(colors, "green", ANSI_BRIGHT_GREEN);
+        setString(colors, "yellow", ANSI_BRIGHT_YELLOW);
+        setString(colors, "blue", ANSI_BRIGHT_BLUE);
+        setString(colors, "purple", ANSI_BRIGHT_PURPLE);
+        setString(colors, "cyan", ANSI_BRIGHT_CYAN);
+        setString(colors, "white", ANSI_BRIGHT_WHITE);
+        return colors;
+    }
 
-RuntimeVal brightBackgroundColors()
-{
-    RuntimeVal colors = RuntimeVal::Object();
-    setString(colors, "black", ANSI_BG_BRIGHT_BLACK);
-    setString(colors, "red", ANSI_BG_BRIGHT_RED);
-    setString(colors, "green", ANSI_BG_BRIGHT_GREEN);
-    setString(colors, "yellow", ANSI_BG_BRIGHT_YELLOW);
-    setString(colors, "blue", ANSI_BG_BRIGHT_BLUE);
-    setString(colors, "purple", ANSI_BG_BRIGHT_PURPLE);
-    setString(colors, "cyan", ANSI_BG_BRIGHT_CYAN);
-    setString(colors, "white", ANSI_BG_BRIGHT_WHITE);
-    return colors;
-}
+    RuntimeVal backgroundColors()
+    {
+        RuntimeVal colors = RuntimeVal::Object();
+        setString(colors, "black", ANSI_BG_BLACK);
+        setString(colors, "red", ANSI_BG_RED);
+        setString(colors, "green", ANSI_BG_GREEN);
+        setString(colors, "yellow", ANSI_BG_YELLOW);
+        setString(colors, "blue", ANSI_BG_BLUE);
+        setString(colors, "purple", ANSI_BG_PURPLE);
+        setString(colors, "cyan", ANSI_BG_CYAN);
+        setString(colors, "white", ANSI_BG_WHITE);
+        return colors;
+    }
 
-void setObject(RuntimeVal& parent, const std::string& name, RuntimeVal value)
-{
-    parent.properties[name] =
-        std::make_unique<RuntimeVal>(std::move(value));
-}
+    RuntimeVal brightBackgroundColors()
+    {
+        RuntimeVal colors = RuntimeVal::Object();
+        setString(colors, "black", ANSI_BG_BRIGHT_BLACK);
+        setString(colors, "red", ANSI_BG_BRIGHT_RED);
+        setString(colors, "green", ANSI_BG_BRIGHT_GREEN);
+        setString(colors, "yellow", ANSI_BG_BRIGHT_YELLOW);
+        setString(colors, "blue", ANSI_BG_BRIGHT_BLUE);
+        setString(colors, "purple", ANSI_BG_BRIGHT_PURPLE);
+        setString(colors, "cyan", ANSI_BG_BRIGHT_CYAN);
+        setString(colors, "white", ANSI_BG_BRIGHT_WHITE);
+        return colors;
+    }
 
-}
+    void setObject(RuntimeVal& parent, const std::string& name, RuntimeVal value)
+    {
+        parent.properties[name] = std::make_unique<RuntimeVal>(std::move(value));
+    }
+
+} // namespace fling_colors
 
 using namespace fling_colors;
 
 void load_std_color(std::shared_ptr<runtime::envirment::Environment> env)
 {
-    if (env == nullptr) return;
+    if (env == nullptr)
+    {
+        return;
+    }
 
     RuntimeVal ansi = RuntimeVal::Object();
 
@@ -120,8 +122,39 @@ void load_std_color(std::shared_ptr<runtime::envirment::Environment> env)
     env->declareVar("Ansi", std::move(ansi), true);
 }
 
+void load_std_license(std::shared_ptr<fling::runtime::envirment::Environment> env) {}
 
-void load_std_license(std::shared_ptr<fling::runtime::envirment::Environment> env)
+void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
 {
+    parser::Parser parser;
+    ast::Program program = parser.produceAST(R"(
+        fn println(text) {
+            print(text)
+            print("\n")
+        }
+    )");
 
+    evaluate(program, env);
+
+    // fling version
+    env.declareVar("fling_version", fling::runtime::RuntimeVal::String(FLING_PROJECT_VERSION),
+                   true);
+    env.declareVar("fling_builddate", fling::runtime::RuntimeVal::String(FLING_BUILD_DATE), true);
+
+    // see all imports split by line
+    env.declareVar("view_imports",
+                   RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           std::string return_val;
+
+                           for (auto entry : loaded)
+                           {
+                               return_val += entry + "\n";
+                           }
+
+                           return RuntimeVal::String(return_val);
+                       }),
+                   true);
 }

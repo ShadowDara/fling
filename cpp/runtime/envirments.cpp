@@ -19,10 +19,6 @@ void envirment::setupStandardEnvironment(Environment& env)
     env.declareVar("false", RuntimeVal::Boolean(false), true);
     env.declareVar("null", RuntimeVal::Null(), true);
 
-    // fling version
-    env.declareVar("fling_version", fling::runtime::RuntimeVal::String(FLING_PROJECT_VERSION), true);
-    env.declareVar("fling_builddate", fling::runtime::RuntimeVal::String(FLING_BUILD_DATE), true);
-
     // Define Print Function
     env.declareVar(
         "print",
@@ -53,7 +49,6 @@ void envirment::setupStandardEnvironment(Environment& env)
                         break;
                 }
             }
-            std::cout << std::endl;
             return RuntimeVal::Null();
         }),
         true
@@ -109,6 +104,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     return RuntimeVal::Boolean(true);
                 }
 
+                // base lib
+                else if (path == "@base")
+                {
+                    loaded.insert(path);
+                    load_std_base(env);
+                    return RuntimeVal::Boolean(true);
+                }
+
                 // Low-level C++ code and embedders can register additional
                 // @std-* modules through fling::stdlib::stdManager().
                 else if (fling::stdlib::stdManager().loadPart(path, env))
@@ -146,21 +149,6 @@ void envirment::setupStandardEnvironment(Environment& env)
         }),
         true
     );
-
-    // see all imports split by line
-    env.declareVar(
-        "view_imports",
-        RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-                std::string return_val;
-                
-                for (auto entry : loaded)
-                {
-                    return_val += entry + "\n";
-                }
-
-                return RuntimeVal::String(return_val);
-            }), true);
 
 #ifndef FLING_NOSTD
   
