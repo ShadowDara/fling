@@ -127,6 +127,7 @@ void load_std_license(std::shared_ptr<fling::runtime::envirment::Environment> en
 void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
 {
     parser::Parser parser;
+    
     ast::Program program = parser.produceAST(R"(
         fn println(text) {
             print(text)

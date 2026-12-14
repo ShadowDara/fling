@@ -25,3 +25,8 @@ run:
 
 runp:
 	./dbuild/fling-lang ./example_proj/main.fling
+
+mrun:
+	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
+	cmake --build dbuild --target macro-tets
+	./build/macro-tets

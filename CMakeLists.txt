@@ -1,5 +1,8 @@
 ﻿cmake_minimum_required(VERSION 3.16)
 
+# Clang d Commpile Commands
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/version" FLING_PROJECT_VERSION)
 string(STRIP "${FLING_PROJECT_VERSION}" FLING_PROJECT_VERSION)
 
@@ -92,6 +95,18 @@ add_executable(low-level-std-example
 target_link_libraries(low-level-std-example PRIVATE fling)
 
 set_target_properties(low-level-std-example PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+)
+
+add_executable(macro-tets
+    examples/macro_tets.cpp
+    cpp/data/macroparser.cpp
+)
+
+target_link_libraries(macro-tets PRIVATE fling)
+
+set_target_properties(macro-tets PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
