@@ -137,19 +137,19 @@ void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
     evaluate(program, env);
 
     // fling version
-    env.declareVar("fling_version", fling::runtime::RuntimeVal::String(FLING_PROJECT_VERSION),
+    env->declareVar("fling_version", fling::runtime::RuntimeVal::String(FLING_PROJECT_VERSION),
                    true);
-    env.declareVar("fling_builddate", fling::runtime::RuntimeVal::String(FLING_BUILD_DATE), true);
+    env->declareVar("fling_builddate", fling::runtime::RuntimeVal::String(FLING_BUILD_DATE), true);
 
-    // see all imports split by line
-    env.declareVar("view_imports",
+    env->declareVar("view_imports",
                    RuntimeVal::NativeFN(
                        [](const std::vector<RuntimeVal>& args,
                           std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
                        {
                            std::string return_val;
 
-                           for (auto entry : loaded)
+                           for (const auto& entry :
+                                runtime::envirment::loadedImports())
                            {
                                return_val += entry + "\n";
                            }

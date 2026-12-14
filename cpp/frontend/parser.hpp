@@ -25,6 +25,7 @@ namespace fling
              * Vector Array for the List of Tokens
              */
             std::vector<fling::lexer::Token> tokens;
+            std::size_t tokenIndex = 0;
 
             /**
              * Function to check if the type of the current Token is equal to Eof
@@ -38,14 +39,14 @@ namespace fling
              *
              * @return current Token
              */
-            fling::lexer::Token at();
+            const fling::lexer::Token& at();
 
             /**
              * Parser function to get the current Token and remove it
              *
              * @return current Token
              */
-            fling::lexer::Token eat();
+            const fling::lexer::Token& eat();
 
             /**
              * Function to expect a Token of a specific Type

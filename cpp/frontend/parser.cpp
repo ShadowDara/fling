@@ -18,31 +18,26 @@ namespace fling
         // Function to check if end of file is reached
         bool Parser::not_eof()
         {
-            return !tokens.empty() && tokens[0].type != lexer::TokenType::Eof;
+            return tokenIndex < tokens.size()
+                && tokens[tokenIndex].type != lexer::TokenType::Eof;
         }
 
         // Function to get the current token
-        fling::lexer::Token Parser::at()
+        const fling::lexer::Token& Parser::at()
         {
-            return this->tokens[0];
+            return this->tokens[this->tokenIndex];
         }
 
         // Function to get the current token and remove it from the List
-        fling::lexer::Token Parser::eat()
+        const fling::lexer::Token& Parser::eat()
         {
-            // save current
-            fling::lexer::Token prev = this->tokens[0];
-
-            // remove first element
-            this->tokens.erase(this->tokens.begin());
-
-            return prev;
+            return this->tokens[this->tokenIndex++];
         }
 
         // Function to expect a specific Token Type
         fling::lexer::Token Parser::expect(fling::lexer::TokenType type, const std::string& context)
         {
-            lexer::Token tk = at();
+            const lexer::Token& tk = at();
 
             if (tk.type != type)
             {
@@ -856,6 +851,7 @@ namespace fling
         fling::ast::Program Parser::produceAST(const std::string& sourceCode)
         {
             this->tokens = fling::lexer::tokenize(sourceCode);
+            this->tokenIndex = 0;
 
             fling::ast::Program program;
 

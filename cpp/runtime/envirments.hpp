@@ -26,6 +26,9 @@ namespace fling::runtime::envirment {
     // Function to setup the Standard Envirment for the Language
     void setupStandardEnvironment(Environment& env);
 
+    // Shared import history for view_imports and std C++ helpers.
+    std::set<std::string>& loadedImports();
+
     class Environment : public std::enable_shared_from_this<Environment> {
     private:
         std::shared_ptr<Environment> parent;  // optional parent (nullptr if none)
