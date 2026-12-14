@@ -4,12 +4,12 @@ all: drun
 
 dbuild:
 	echo Building Debug
-	cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-	cmake --build build
+	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
+	cmake --build dbuild
 
 drun:
 	$(MAKE) dbuild
-	./build/fling-lang
+	./dbuild/fling-lang
 
 build:
 	echo Building Release

@@ -1,7 +1,7 @@
 #include "envirments.hpp"
-#include "values.hpp"
-#include "interpreter.hpp"
 #include "../frontend/parser.hpp"
+#include "interpreter.hpp"
+#include "values.hpp"
 
 #include <fstream>
 #include <sstream>
@@ -16,6 +16,87 @@ std::set<std::string>& envirment::loadedImports()
     return loaded;
 }
 
+namespace {
+
+void printRuntimeValue(std::ostream& output, const RuntimeVal& value);
+
+std::string escapePrintString(const std::string& value)
+{
+    std::string escaped;
+    escaped.reserve(value.size());
+
+    for (char ch : value)
+    {
+        switch (ch)
+        {
+        case '\\': escaped += "\\\\"; break;
+        case '"': escaped += "\\\""; break;
+        case '\n': escaped += "\\n"; break;
+        case '\r': escaped += "\\r"; break;
+        case '\t': escaped += "\\t"; break;
+        default: escaped += ch; break;
+        }
+    }
+    return escaped;
+}
+
+void printRuntimeValue(std::ostream& output, const RuntimeVal& value)
+{
+    switch (value.type)
+    {
+    case RuntimeVal::Type::Number:
+        output << value.number;
+        break;
+    case RuntimeVal::Type::String:
+        output << '"' << escapePrintString(value.str) << '"';
+        break;
+    case RuntimeVal::Type::Boolean:
+        output << (value.bvalue ? "true" : "false");
+        break;
+    case RuntimeVal::Type::Null:
+        output << "null";
+        break;
+    case RuntimeVal::Type::Object:
+        output << '{';
+        for (auto it = value.properties.begin(); it != value.properties.end(); ++it)
+        {
+            if (it != value.properties.begin())
+            {
+                output << ", ";
+            }
+            output << '"' << escapePrintString(it->first) << "\": ";
+            if (it->second)
+            {
+                printRuntimeValue(output, *it->second);
+            }
+            else
+            {
+                output << "null";
+            }
+        }
+        output << '}';
+        break;
+    case RuntimeVal::Type::Array:
+        output << '[';
+        for (std::size_t i = 0; i < value.elements.size(); ++i)
+        {
+            if (i != 0)
+            {
+                output << ", ";
+            }
+            printRuntimeValue(output, value.elements[i]);
+        }
+        output << ']';
+        break;
+    case RuntimeVal::Type::Native_FnValue:
+    case RuntimeVal::Type::FnValue:
+        output << "<function>";
+        break;
+    }
+}
+
+}
+
 // Function to setup the Standard Envirment for the Language
 void envirment::setupStandardEnvironment(Environment& env)
 {
@@ -24,181 +105,163 @@ void envirment::setupStandardEnvironment(Environment& env)
     env.declareVar("null", RuntimeVal::Null(), true);
 
     // Define Print Function
-    env.declareVar(
-        "print",
-        RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-            for (const auto& arg : args) {
-                switch (arg.type) {
-                    case RuntimeVal::Type::Number:
-                        std::cout << arg.number << " ";
-                        break;
-                    case RuntimeVal::Type::String:
-                        std::cout << arg.str << " ";
-                        break;
-                    case RuntimeVal::Type::Boolean:
-                        std::cout << (arg.bvalue ? "true" : "false") << " ";
-                        break;
-                    case RuntimeVal::Type::Null:
-                        std::cout << "null ";
-                        break;
-                    case RuntimeVal::Type::Object:
-                        std::cout << "<object> ";
-                        break;
-                    case RuntimeVal::Type::Array:
-                        std::cout << "Can not print <array>";
-                        break;
-                    default:
-                        std::cout << "<unknown> ";
-                        break;
-                }
-            }
-            return RuntimeVal::Null();
-        }),
-        true
-    );
+    env.declareVar("print",
+                   RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           for (const auto& arg : args)
+                           {
+                               printRuntimeValue(std::cout, arg);
+                           }
+                           return RuntimeVal::Null();
+                       }),
+                   true);
 
     // import("pfad/datei.fling"): fuehrt eine Fling-Datei im Scope des
     // Aufrufers aus (auf oberster Ebene also global). Jede Datei wird nur
     // einmal geladen; ein zweiter import derselben Datei tut nichts.
     env.declareVar(
         "import",
-        RuntimeVal::NativeFN([](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-            if (args.empty() || args[0].type != RuntimeVal::Type::String)
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
             {
-                throw fling::RuntimeError("import erwartet einen Dateipfad als String oder einen standardlib Name");
-            }
-            const std::string& path = args[0].str;
-            if (loadedImports().count(path))
-            {
-                return RuntimeVal::Boolean(false);
-            }
-            
-            // load intern stdlib
-            if(path.size() > 1 && path[0] == '@')
-            {
-                // check for std
-                if (path == "@std")
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
                 {
-                    loadedImports().insert(path);
-                    parser::Parser parser;
-                    ast::Program program = parser.produceAST(FLING_STD);
-
-                    evaluate(program, env);
-                    return RuntimeVal::Boolean(true);
+                    throw fling::RuntimeError(
+                        "import erwartet einen Dateipfad als String oder einen standardlib Name");
                 }
-                
-                // load json lib
-                else if (path == "@std_json")
+                const std::string& path = args[0].str;
+                if (loadedImports().count(path))
                 {
-                    loadedImports().insert(path);
-                    parser::Parser parser;
-                    ast::Program program = parser.produceAST(FLING_STD_JSON);
-
-                    evaluate(program, env);
-                    return RuntimeVal::Boolean(true);
+                    return RuntimeVal::Boolean(false);
                 }
 
-                // load color lib
-                else if (path == "@std_color")
+                // load intern stdlib
+                if (path.size() > 1 && path[0] == '@')
                 {
-                    loadedImports().insert(path);
-                    load_std_color(env);
-                    return RuntimeVal::Boolean(true);
+                    // check for std
+                    if (path == "@std")
+                    {
+                        loadedImports().insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load json lib
+                    else if (path == "@std_json")
+                    {
+                        loadedImports().insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_JSON);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load color lib
+                    else if (path == "@std_color")
+                    {
+                        loadedImports().insert(path);
+                        load_std_color(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // base lib
+                    else if (path == "@base")
+                    {
+                        loadedImports().insert(path);
+                        load_std_base(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // Low-level C++ code and embedders can register additional
+                    // @std-* modules through fling::stdlib::stdManager().
+                    else if (fling::stdlib::stdManager().loadPart(path, env))
+                    {
+                        loadedImports().insert(path);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // error
+                    else
+                    {
+                        throw fling::RuntimeError("import: Standard lib part not found: " + path);
+                    }
                 }
 
-                // base lib
-                else if (path == "@base")
+                // load file for lib
+                std::ifstream file{path};
+                if (!file)
                 {
-                    loadedImports().insert(path);
-                    load_std_base(env);
-                    return RuntimeVal::Boolean(true);
+                    throw fling::RuntimeError("import: Datei nicht gefunden: " + path);
                 }
 
-                // Low-level C++ code and embedders can register additional
-                // @std-* modules through fling::stdlib::stdManager().
-                else if (fling::stdlib::stdManager().loadPart(path, env))
-                {
-                    loadedImports().insert(path);
-                    return RuntimeVal::Boolean(true);
-                }
+                std::stringstream buffer;
+                buffer << file.rdbuf();
+                loadedImports().insert(path);
 
-                // error
-                else
-                {
-                    throw fling::RuntimeError("import: Standard lib part not found: " + path);
-                }
-            }
+                parser::Parser parser;
 
-            // load file for lib
-            std::ifstream file{ path };
-            if (!file)
-            {
-                throw fling::RuntimeError("import: Datei nicht gefunden: " + path);
-            }
+                ast::Program program = parser.produceAST(buffer.str());
 
-            std::stringstream buffer;
-            buffer << file.rdbuf();
-            loadedImports().insert(path);
-            
-            parser::Parser parser;
-            
-            ast::Program program = parser.produceAST(buffer.str());
-            
-            // evaluat the code into the envirment
-            evaluate(program, env);
-            
-            return RuntimeVal::Boolean(true);
-        }),
-        true
-    );
+                // evaluat the code into the envirment
+                evaluate(program, env);
+
+                return RuntimeVal::Boolean(true);
+            }),
+        true);
 
 #ifndef FLING_NOSTD
-  
+
     // C++ Coded Fling STD
     //
-    
-    env.declareVar("loadlib", fling::runtime::RuntimeVal::NativeFN(
-          [](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-             native_open(args[0].toString().c_str());
-             return RuntimeVal::Null();
-          }),
-        true
-    );
 
-    env.declareVar("runlibfunc", fling::runtime::RuntimeVal::NativeFN(
-          [](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-             native_symbol(args[0].toString().c_str(), args[1].toString().c_str());
-              return RuntimeVal::Null();
-          }),
-        true
-    );
+    env.declareVar("loadlib",
+                   fling::runtime::RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           native_open(args[0].toString().c_str());
+                           return RuntimeVal::Null();
+                       }),
+                   true);
 
+    env.declareVar("runlibfunc",
+                   fling::runtime::RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           native_symbol(args[0].toString().c_str(), args[1].toString().c_str());
+                           return RuntimeVal::Null();
+                       }),
+                   true);
 
-    env.declareVar("testarg", fling::runtime::RuntimeVal::NativeFN(
-          [](const std::vector<RuntimeVal>& args,
-            std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal {
-          std::cout << args[0].toString() << "\n";
-           return RuntimeVal::Null();
-          }),
-        true
-    );
-
+    env.declareVar("testarg",
+                   fling::runtime::RuntimeVal::NativeFN(
+                       [](const std::vector<RuntimeVal>& args,
+                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
+                       {
+                           std::cout << args[0].toString() << "\n";
+                           return RuntimeVal::Null();
+                       }),
+                   true);
 
 #endif
 }
 
 // Function to declare a New Variable
-RuntimeVal Environment::declareVar(
-	std::string varName, RuntimeVal value, bool constant)
+RuntimeVal Environment::declareVar(std::string varName, RuntimeVal value, bool constant)
 {
     // Check if variable already exists in THIS environment
     if (variables.find(varName) != variables.end())
     {
-        std::string error_msg = "Can not redeclare Variable! Variable is already declared: " + varName;
+        std::string error_msg =
+            "Can not redeclare Variable! Variable is already declared: " + varName;
 
         throw std::runtime_error("Variable already declared: " + varName);
 
@@ -209,31 +272,31 @@ RuntimeVal Environment::declareVar(
 
     variables[varName] = std::move(value);
 
-	// Add to the set of constants if this variable is
+    // Add to the set of constants if this variable is
     // declared as constant
     if (constant)
     {
         constants.insert(varName);
-	}
+    }
 
     return value;
 }
 
 // Function to assign a Variable
-RuntimeVal Environment::assignVar(
-    std::string varName, RuntimeVal value)
+RuntimeVal Environment::assignVar(std::string varName, RuntimeVal value)
 {
     auto env = this->resolve(varName);
-    if (!env) {
+    if (!env)
+    {
         std::cout << "Variable not found: " << varName << std::endl;
         return RuntimeVal();
     }
 
-	// Can not assign to a variable that is declared as constant
-	if (env->constants.find(varName) != env->constants.end())
+    // Can not assign to a variable that is declared as constant
+    if (env->constants.find(varName) != env->constants.end())
     {
         std::string error_msg = "Cannot assign to constant variable: " + varName;
-        //throw std::runtime_error("Cannot assign to constant variable: " + varName);
+        // throw std::runtime_error("Cannot assign to constant variable: " + varName);
         std::cout << error_msg << std::endl;
         return RuntimeVal();
     }
@@ -247,7 +310,8 @@ RuntimeVal Environment::lookupVar(std::string varName)
 {
     auto env = this->resolve(varName);
 
-    if (!env) {
+    if (!env)
+    {
         std::cout << "Variable not found: " << varName << std::endl;
         return RuntimeVal();
     }
@@ -266,9 +330,9 @@ Environment* Environment::resolve(const std::string& varName)
     if (this->parent == nullptr)
     {
         std::string error_msg = "Cannot resolve '" + varName + "' as it does not exist.";
-        
-        //throw std::runtime_error(error_msg);
-        
+
+        // throw std::runtime_error(error_msg);
+
         std::cout << error_msg << std::endl;
 
         // Return Null
@@ -277,7 +341,8 @@ Environment* Environment::resolve(const std::string& varName)
 
     auto var = this->parent->resolve(varName);
 
-    if (!var) {
+    if (!var)
+    {
         std::cout << "Variable not found: " << varName << std::endl;
         return nullptr;
     }
