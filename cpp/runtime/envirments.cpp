@@ -10,12 +10,6 @@ using namespace fling;
 using namespace fling::runtime;
 using namespace fling::runtime::envirment;
 
-std::set<std::string>& envirment::loadedImports()
-{
-    static std::set<std::string> loaded;
-    return loaded;
-}
-
 namespace {
 
 void printRuntimeValue(std::ostream& output, const RuntimeVal& value);
@@ -148,7 +142,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                         "import erwartet einen Dateipfad als String oder einen standardlib Name");
                 }
                 const std::string& path = args[0].str;
-                if (loadedImports().count(path))
+                if (env->loaded.count(path))
                 {
                     return RuntimeVal::Boolean(false);
                 }
@@ -159,7 +153,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // check for std
                     if (path == "@std")
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         parser::Parser parser;
                         ast::Program program = parser.produceAST(FLING_STD);
 
@@ -170,7 +164,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // load json lib
                     else if (path == "@std_json")
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         parser::Parser parser;
                         ast::Program program = parser.produceAST(FLING_STD_JSON);
 
@@ -181,7 +175,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // load color lib
                     else if (path == "@std_color")
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         load_std_color(env);
                         return RuntimeVal::Boolean(true);
                     }
@@ -189,7 +183,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // base lib
                     else if (path == "@base")
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         load_std_base(env);
                         return RuntimeVal::Boolean(true);
                     }
@@ -197,7 +191,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // intern lib
                     else if (path == "@___intern_runner")
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         parser::Parser parser;
                         ast::Program program = parser.produceAST(___intern_runner);
 
@@ -209,7 +203,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     // @std-* modules through fling::stdlib::stdManager().
                     else if (fling::stdlib::stdManager().loadPart(path, env))
                     {
-                        loadedImports().insert(path);
+                        env->loaded.insert(path);
                         return RuntimeVal::Boolean(true);
                     }
 
@@ -229,7 +223,7 @@ void envirment::setupStandardEnvironment(Environment& env)
 
                 std::stringstream buffer;
                 buffer << file.rdbuf();
-                loadedImports().insert(path);
+                env->loaded.insert(path);
 
                 parser::Parser parser;
 

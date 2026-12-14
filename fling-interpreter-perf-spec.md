@@ -6,7 +6,7 @@
 
 > **Aktualisiert am 14. Dezember 2026.** Gemessen (g++ -O2, Testkopie mit Build-Fix): `fib(20)` 25 ms · 20 000 Zeilen parsen und ausführen 11,7 s · 20 Mio. Schleifendurchläufe > 40 s.
 > Wichtigster Engpass im Parser: `eat()` löscht per `erase(begin())` und ist damit O(n²) – ein Positionsindex ist der billigste große Gewinn (Priorität 1).
-> Die Zahlen in Abschnitt 3 sind Schätzungen vom September, keine Messungen. `%` ist inzwischen `fmod`; `+=` usw. und eine Rekursionsgrenze von 1000 sind neu. Vor TCO/Performance-Arbeit zuerst die Fehler K1–K5 der Fehleranalyse beheben.
+> Die Zahlen in Abschnitt 3 sind Schätzungen vom September, keine Messungen. `%` ist inzwischen `fmod`; `+=` usw. und eine Rekursionsgrenze von 1000 sind neu. Vor TCO/Performance-Arbeit zuerst die Fehler K1–K4 der Fehleranalyse beheben.
 
 ---
 

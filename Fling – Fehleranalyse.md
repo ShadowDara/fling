@@ -39,7 +39,6 @@ Fehlt: Dezimalliterale, `return`, `break`, `continue`, `for`, `else if`, anonyme
 | K2 | `;` in `if`/`else`/`while`-Block bricht ab | `if true { print(1); }` → Assertion `stmt != nullptr` (mit `NDEBUG` Absturz). `parse_stmt` liefert für `;` `nullptr`, `parse_stmt_block` übernimmt es |
 | K3 | Solcher Block innerhalb einer Funktion → Segfault | `Program::clone()` dereferenziert `nullptr`. Trifft auch das mitgelieferte `std.fling` |
 | K4 | std-Rundung und Zahlenausgabe falsch | `%` nutzt jetzt `fmod`, die std schneidet aber mit `%` ab. `Math.floor(5/2)` = 2.5, `show(3)` = `000…0003.` |
-| K5 | std nur in einer VM ladbar | `loaded` ist prozessweit global. Zweite VM: `import("@std")` tut nichts, `Math` fehlt. Trifft Einbettung, wiederholtes `runCode` und WASM-Environments (Code) |
 
 Zu K4: Mit abschneidendem `%` in der Testkopie läuft `flingstd/demo.fling` wie erwartet durch (inklusive absichtlicher Panic am Ende). Entweder `trunc` als natives Builtin bereitstellen oder die std anpassen.
 
@@ -94,7 +93,6 @@ Zu K4: Mit abschneidendem `%` in der Testkopie läuft `flingstd/demo.fling` wie 
 
 1. K1 beheben (wenige Zeilen) und einen Build in CI aufnehmen.
 2. K2/K3: `nullptr` in Blöcken nicht übernehmen.
-3. K5: `loaded` pro globalem Environment speichern.
 4. K4: `%`-Semantik festlegen, std anpassen, `slicer.py` im Build ausführen.
 5. Probe-Fälle als Regressionstests ablegen, `build.rs`/`build.mjs` nachziehen.
 6. Danach Fehler als Exceptions, `o["x"]`, Short-Circuit, Parser-Index.

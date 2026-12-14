@@ -116,7 +116,6 @@ The complete executable example is at
 
 ## TODO
 
-- Fix critical bug K5 (std loadable in only one VM per process)
 - Index-based parser (currently O(n^2))
 - Assignment to array elements and object properties
 - Bit shift operators

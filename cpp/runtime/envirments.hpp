@@ -36,6 +36,8 @@ namespace fling::runtime::envirment {
 		std::set<std::string> constants; // Set to track constant variables
 
     public:
+        std::set<std::string> loaded;
+
         // Constructor with optional parent
         explicit Environment(std::shared_ptr<Environment> parentEnv = nullptr)
             : parent(std::move(parentEnv))

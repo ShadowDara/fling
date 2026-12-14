@@ -1,6 +1,6 @@
 # Fling – Sprachspezifikation
 
-Stand: 14. Dezember 2026. Beschreibt das **tatsächliche** Verhalten (Grundlage für ein LSP). Fehlernummern K1–K5 siehe Fehleranalyse.
+Stand: 14. Dezember 2026. Beschreibt das **tatsächliche** Verhalten (Grundlage für ein LSP). Fehlernummern K1–K4 siehe Fehleranalyse.
 
 ## 1. Lexik
 
@@ -68,8 +68,6 @@ Primary    := Name | Number | String | "(" Expression ")"
 | `import("@std_json")` | `Json.parse`, `Json.parseTokens`, `Json.token` (lädt `@std`) |
 | `import("@std_color")` | `Ansi` |
 | `import("@base")` | `println`, `fling_version`, `fling_builddate`, `view_imports` |
-
-`println(x)` gibt `x` gefolgt von einem Zeilenumbruch aus. Bekannter std-Fehler: K5.
 
 ## 5. Fehlerklassen
 
