@@ -1,0 +1,69 @@
+{
+  "name": "fling-language",
+  "displayName": "Fling Language Support",
+  "description": "Syntax highlighting for the Fling scripting language",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "fling",
+        "aliases": [
+          "Fling",
+          "fling"
+        ],
+        "extensions": [
+          ".fling"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fling",
+        "scopeName": "source.fling",
+        "path": "./syntaxes/fling.tmLanguage.json"
+      },
+      {
+        "scopeName": "fling.injection",
+        "path": "./syntaxes/samfile-fling-injection.json",
+        "injectTo": [
+          "source.samfile"
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Fling",
+      "properties": {
+        "fling.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Pfad zu fling-lsp(.exe). Leer = mitgeliefertes Binary (server/) oder PATH."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[fling]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  },
+  "publisher": "local",
+  "repository": {
+    "type": "git",
+    "url": "https://example.invalid/fling-language"
+  },
+  "license": "MIT",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:fling"
+  ],
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

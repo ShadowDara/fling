@@ -1,0 +1,3 @@
+let result = 99;
+fn f() { print(1) }
+print(f())

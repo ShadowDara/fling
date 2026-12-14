@@ -1,0 +1,2 @@
+fn a() { fn b() { 5 } b() }
+print(a())

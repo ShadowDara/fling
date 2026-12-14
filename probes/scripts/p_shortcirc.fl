@@ -1,0 +1,3 @@
+fn boom() { print("evaluated") true }
+let r = false && boom();
+print(r)

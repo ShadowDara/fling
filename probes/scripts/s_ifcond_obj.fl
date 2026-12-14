@@ -1,0 +1,2 @@
+let f = 1;
+if f == 1 { print("ok") }

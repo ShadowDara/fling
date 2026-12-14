@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fling Injection",
+  "scopeName": "fling.injection",
+  "injectionSelector": "L:source.samfile",
+  "patterns": [
+    { "include": "#fling-section" }
+  ],
+  "repository": {
+    "fling-section": {
+      "begin": "^\\s*(%%section)\\s+(FLING)\\s*$",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.section.samfile" },
+        "2": { "name": "entity.name.tag.samfile" }
+      },
+      "end": "^\\s*(%%endsection)\\s*$",
+      "endCaptures": {
+        "1": { "name": "keyword.control.section.samfile" }
+      },
+      "contentName": "meta.embedded.block.fling",
+      "patterns": [
+        { "include": "source.fling" }
+      ]
+    }
+  }
+}

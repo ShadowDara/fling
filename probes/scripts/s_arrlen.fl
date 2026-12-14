@@ -1,0 +1,3 @@
+let a = [];
+print(a.length)
+print(a[0])
