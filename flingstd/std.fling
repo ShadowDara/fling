@@ -29,6 +29,7 @@
 //  - Funktionen gibt es nur benannt (fn name() {}), nicht als Ausdruck
 // ===================================================================
 
+import("@base")
 
 // -------------------------------------------------------------------
 //  Type
@@ -1042,13 +1043,13 @@ fn flingRepr(x) {
 
 // gibt jeden Wert lesbar aus (auch Arrays, Listen, Dicts)
 fn show(x) {
-    print(str(x))
+    println(str(x))
     x
 }
 
 // bricht das Programm mit einer Meldung ab
 fn panic(msg) {
-    print("panic: " + str(msg))
+    println("panic: " + str(msg))
     let abort = null;
     abort()
 }
