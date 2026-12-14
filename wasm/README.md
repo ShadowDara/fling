@@ -19,6 +19,12 @@ string-based API:
 | `envGet(envId, name)`     | Read a variable from an Environment (stringified).                 |
 | `destroyEnv(envId)`       | Free an Environment.                                               |
 
+## Current limitations
+
+- The C++ sources currently do not compile, and `build.mjs` neither lists the `cpp/std` sources nor defines `FLING_PROJECT_VERSION`.
+- Std modules load only once per module instance, so a second environment cannot use `@std`.
+- `create(options)` ignores `options`.
+
 ## Prerequisites
 
 - [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
@@ -69,7 +75,7 @@ fling.runInEnv(`count = count + 1; print(count)`, envId); // "1"
 <script type="module">
   import { Fling } from "fling-lang";
   const fling = await Fling.create();
-  fling.runCapture(`print("hello from fling")`).then(console.log);
+  console.log(fling.runCapture(`print("hello from fling")`));
 </script>
 ```
 

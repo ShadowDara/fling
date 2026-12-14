@@ -1,7 +1,12 @@
 # Fling Interpreter – Performance-Analyse & Optimierungspotenziale
 
 **Basis:** Analyse der C++-Referenzimplementierung (`cpp/runtime/`, `cpp/frontend/`)
-**Stand:** 2026-09-15
+**Stand:** 2026-12-14
+
+
+> **Aktualisiert am 14. Dezember 2026.** Gemessen (g++ -O2, Testkopie mit Build-Fix): `fib(20)` 25 ms · 20 000 Zeilen parsen und ausführen 11,7 s · 20 Mio. Schleifendurchläufe > 40 s.
+> Wichtigster Engpass im Parser: `eat()` löscht per `erase(begin())` und ist damit O(n²) – ein Positionsindex ist der billigste große Gewinn (Priorität 1).
+> Die Zahlen in Abschnitt 3 sind Schätzungen vom September, keine Messungen. `%` ist inzwischen `fmod`; `+=` usw. und eine Rekursionsgrenze von 1000 sind neu. Vor TCO/Performance-Arbeit zuerst die Fehler K1–K5 der Fehleranalyse beheben.
 
 ---
 
@@ -325,16 +330,14 @@ auto iterationEnv = std::make_shared<Environment>(env);
 Environment iterationEnv(env);  // Kein Heap
 ```
 
-### 6.4 `expressions.cpp` – evaluate_binary_expr
+### 6.4 `parser.cpp` – Token-Verbrauch
 
 ```cpp
-// AKTUELL: String-Vergleich ist O(n)
-case RuntimeVal::Type::String:
-    return RuntimeVal::Boolean(lhs.str == rhs.str);  // Char-by-Char
+// AKTUELL: O(n) pro Token
+tokens.erase(tokens.begin());
 
-// OPTIMIERT: Mit String-Interner
-case RuntimeVal::Type::String:
-    return RuntimeVal::Boolean(lhs.str == rhs.str);  // Pointer-Vergleich O(1)
+// OPTIMIERT: O(1)
+return tokens[pos++];
 ```
 
 ### 6.5 `envirments.hpp` – Environment-Klasse

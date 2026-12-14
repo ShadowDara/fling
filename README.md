@@ -22,6 +22,24 @@ manipulation and scripting.
 
 **BUT The language is still in the early stages of development.**
 
+## Quick start
+
+> **Note:** the current source does not compile (see `Fling – Fehleranalyse.md`, K1).
+
+```sh
+make build
+./build/fling-lang script.fling   # run files
+```
+
+```fling
+import("@base")
+
+fn double(x) { x * 2 }
+println(double(21))
+```
+
+See `Features.md` for an overview and `fling-language-spec.md` for details.
+
 ## C++ embedding
 
 Include `cpp/fling_low_level.hpp` to manage a VM directly, execute Fling code in
@@ -96,16 +114,12 @@ fling::low_level::execute(vm, R"(
 ```
 
 The complete executable example is at
-[`examples/low_level_std.cpp`](/home/samu/fling/examples/low_level_std.cpp).
+[`examples/low_level_std.cpp`](examples/low_level_std.cpp).
 
 ## TODO
 
-Index Parser
-- Parser gets slower over with big lists because O(n) lookup time,
-need to implement a hash map for faster lookups.
-
-## Features
-
-- docs
-- std stuff
-- add bitshift stuff
+- Fix the build and the critical bugs K1-K5
+- Index-based parser (currently O(n^2))
+- Assignment to array elements and object properties
+- Bit shift operators
+- Docs
