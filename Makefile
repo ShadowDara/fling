@@ -1,5 +1,7 @@
 # Makefile for Fling
 
+all: drun
+
 dbuild:
 	echo Building Debug
 	cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -17,5 +19,3 @@ build:
 run:
 	$(MAKE) build
 	./build/fling-lang
-
-.PHONY: build

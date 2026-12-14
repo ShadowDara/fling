@@ -816,7 +816,12 @@ namespace fling
                                   tk.line, tk.column);
 			}
 
-            // maybe else here
+            // Skip semicolon;
+            case fling::lexer::TokenType::Semicolon:
+            {
+                // remove semicolon
+                this->eat();
+            }
 
             // Default Type for Unexpected Tokens
             default:

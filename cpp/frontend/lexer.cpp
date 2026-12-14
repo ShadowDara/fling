@@ -33,6 +33,8 @@ namespace fling
                 return "Else";
             case TokenType::While:
                 return "While";
+            case fling::lexer::TokenType::Eof:
+                return "EndOfFile";
             default:
                 return "Unknown";
             }
