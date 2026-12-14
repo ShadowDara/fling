@@ -14,7 +14,7 @@
 using namespace fling;
 using namespace fling::runtime;
 
-namespace {
+namespace fling_colors{
 
 void setString(RuntimeVal& object, const std::string& name, const char* value)
 {
@@ -86,6 +86,8 @@ void setObject(RuntimeVal& parent, const std::string& name, RuntimeVal value)
 
 }
 
+using namespace fling_colors;
+
 void load_std_color(std::shared_ptr<runtime::envirment::Environment> env)
 {
     if (env == nullptr) return;
@@ -116,4 +118,10 @@ void load_std_color(std::shared_ptr<runtime::envirment::Environment> env)
     setObject(ansi, "white", *fg.properties["white"]);
 
     env->declareVar("Ansi", std::move(ansi), true);
+}
+
+
+void load_std_license(std::shared_ptr<fling::runtime::envirment::Environment> env)
+{
+
 }
