@@ -2,7 +2,10 @@
 
 all: drun
 
-dbuild:
+std:
+	python3 slicer.py
+
+dbuild: std
 	echo Building Debug
 	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
 	cmake --build dbuild
@@ -11,7 +14,7 @@ drun:
 	$(MAKE) dbuild
 	./dbuild/fling-lang
 
-build:
+build: std
 	echo Building Release
 	cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 	cmake --build build
