@@ -179,6 +179,17 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // intern lib
+                    else if (path == "@___intern_runner")
+                    {
+                        loadedImports().insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(___intern_runner);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // Low-level C++ code and embedders can register additional
                     // @std-* modules through fling::stdlib::stdManager().
                     else if (fling::stdlib::stdManager().loadPart(path, env))

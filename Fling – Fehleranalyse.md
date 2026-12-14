@@ -1,58 +1,100 @@
-# Fling – Fehleranalyse
+# Fling – Feature- und Fehleranalyse
 
-Nov 27, 2026 · @Shadowdara
+Stand: 14. Dezember 2026 · ersetzt die Fassung vom 27. November 2026
 
-Das Fling-Projekt (C++20-Interpreter mit Rust- und WASM-Anbindung) hat 31 bestätigte Fehler: Abstürze, Parser-Lücken, Laufzeit-Fehler und Build-Probleme.
+## Kurzfazit
 
-## Methode und Umfang
+**Der aktuelle Quellstand kompiliert nicht.** Nach einem Minimalfix (nur in einer Testkopie) laufen die meisten Beispiele, aber drei schwere Regressionen bzw. Designfehler bleiben: `;` in `if`/`while`-Blöcken stürzt ab, `Math.trunc`/`floor`/`ceil`/`round` und die Zahlenausgabe der std sind falsch, und die std lässt sich nur in **einer** VM pro Prozess laden.
 
-Alle Dateien im Archiv wurden gelesen, mit ASan/UBSan (Debug) und als Release-Build gebaut und mit rund 80 Probe-Skripten ausgeführt. Die mitgelieferten Programme `testcode.txt`, `while.test`, `prime.txt`, `test_operators.fling` und `test_array.fling` laufen durch. `std.fling` bricht schon im Lexer ab.
+## Methode
 
-Nicht geprüft werden konnten der Emscripten-Build, der Rust/cxx-Build (nur `ffi.cpp` mit einem Stub von `rust/cxx.h`) und die MSVC-Flags. Betroffene Punkte sind unten als „nur aus dem Code gelesen“ markiert. Am Projekt wurde nichts geändert.
+- Gebaut mit g++ 13.3 (`-O2` und ASan/UBSan) direkt über alle Quellen, nicht über CMake.
+- Ausgeführt: alle mitgelieferten Skripte, `examples/low_level_std.cpp`, gezielte Probe-Skripte.
+- Testfix in der Kopie: `env.declareVar` → `env->declareVar` in `stdcpp.cpp`, `loaded` nicht mehr `static` + `extern`-Deklaration. Laufzeitbefunde gelten für diesen Stand.
+- Nicht gebaut: CMake, Cargo, Emscripten, MSVC. `ffi.cpp` nur Syntaxprüfung mit Stub für `rust/cxx.h`. Solche Punkte sind mit „(Code)“ markiert.
+- Am Quellcode wurde nichts geändert.
 
-## Parser und Lexer
+## Features
 
-Der Parser lehnt gültigen Code ab (String-Literale als Operatoren, `;` nach Ausdrücken) und braucht für 20 000 Zeilen 12 s.
+| Bereich | Vorhanden |
+|---|---|
+| Werte | null, bool, Zahl (32-Bit-float), String, Array, Objekt, Funktion |
+| Anweisungen | `let`, `const`, `fn`, `if`/`else`, `while` |
+| Operatoren | `+ - * / %`, `== != < > <= >=` (auch `=<`, `=>`), `&& \|\| !`, unär `-` |
+| Zuweisung | `=`, `+= -= *= /= %=` (nur auf Namen) |
+| Strings | Escapes `\" \\ \n \r \t`, `+`, `.length`, `s[i]` (byteweise) |
+| Kommentare | `#`, `//` |
+| Funktionen | Closures, Rekursion bis Tiefe 1000, Rückgabe = letzter Ausdruck oder `result` |
+| Builtins | `print` (ohne Zeilenumbruch), `import`, `true`, `false`, `null` |
+| Module | `@std` (Type, Math, Str, List, Dict, Fn), `@std_json`, `@std_color` (`Ansi`), `@base` (`println`, `fling_version`, `fling_builddate`, `view_imports`), Dateien, eigene C++/Fling-Teile |
+| Einbettung | C++ (`fling_low_level.hpp`), C (`runCodeC`), Rust (cxx), WASM/npm |
 
-- **String-Literale werden als Operatoren gelesen.** Die Erkennung nutzt `token.value`, ohne den Typ zu prüfen. `print("-")` und `print("!")` liefern `SyntaxError`, ebenso `"+"`, `"<"` und `"&&"` an Operator-Position (`parser.cpp:289`, `313`, `481`, `509`, `534`).
-- **`;` nach Ausdrücken ist ein Fehler.** `print(1);` und `let a = 1;;` ergeben `Unerwartetes Token ";"`. `let`/`const` verlangen `;`, normale Statements vertragen es nicht.
-- **Grammatik-Lücken (bestätigt).** `f().x` und `f()[0]` scheitern, weil es nach einem Call keine Member-Schleife gibt. `{ a }` als letzte Shorthand-Property scheitert (`parser.cpp:431-440`). `else if` scheitert. `3.5` scheitert mit der irreführenden Meldung `Nach '.' wird ein Identifier erwartet`. `fn f(1)` gibt `nullptr` zurück.
-- **Lexer.** `_` ist nicht erlaubt (`my_var` scheitert), UTF-8-Identifier gehen nicht. Unterminierte Strings werden still akzeptiert, Escape-Sequenzen gibt es nicht. Spalten werden falsch gezählt. `tokenTypeToString` kennt nur 8 Typen, Fehler zeigen deshalb `erwartet: Unknown`.
-- **Fehlerausgabe doppelt.** `expect()` schreibt erst den Debug-Block nach `cerr` und wirft dann zusätzlich (`parser.cpp:49-73`). `parse_primary_expr` druckt auf `cout`, danach folgt der Throw.
-- **Parser ist O(n²).** `eat()` löscht per `erase(begin())`. Ein Positionsindex löst das.
+Fehlt: Dezimalliterale, `return`, `break`, `continue`, `for`, `else if`, anonyme Funktionen, Zuweisung an `a[i]`/`o.x`, `push`, Blockkommentare.
 
-## Laufzeit und Semantik
+## Kritische Fehler
 
-Der Interpreter leakt Speicher und meldet Fehler als Text statt als Exception; mehrere Operatoren verhalten sich still falsch.
+| # | Fehler | Nachweis / Ursache |
+|---|---|---|
+| K1 | Build bricht ab | `stdcpp.cpp:140–145`: `.` statt `->`. `stdcpp.cpp:152`: `loaded` ist `static` in `envirments.cpp` |
+| K2 | `;` in `if`/`else`/`while`-Block bricht ab | `if true { print(1); }` → Assertion `stmt != nullptr` (mit `NDEBUG` Absturz). `parse_stmt` liefert für `;` `nullptr`, `parse_stmt_block` übernimmt es |
+| K3 | Solcher Block innerhalb einer Funktion → Segfault | `Program::clone()` dereferenziert `nullptr`. Trifft auch das mitgelieferte `std.fling` |
+| K4 | std-Rundung und Zahlenausgabe falsch | `%` nutzt jetzt `fmod`, die std schneidet aber mit `%` ab. `Math.floor(5/2)` = 2.5, `show(3)` = `000…0003.` |
+| K5 | std nur in einer VM ladbar | `loaded` ist prozessweit global. Zweite VM: `import("@std")` tut nichts, `Math` fehlt. Trifft Einbettung, wiederholtes `runCode` und WASM-Environments (Code) |
 
-- **Speicherleck.** Jede Funktion hält per `declaration = env->shared_from_this()` das Environment, in dem sie selbst liegt (Zyklus, `statements.cpp:59`). `testcode.txt` leakt 10 KB (LSan).
-- **Fehler werden gedruckt, nicht geworfen.** Undefinierte Variable, Redeklaration und `const`-Zuweisung schreiben auf `cout` und liefern `null`. Für `nope` kommen zwei Meldungen. `fn f(a, a)` meldet Redeklaration, zu wenige Argumente werden still `null`.
-- **`result`-Hack greift auch in Eltern-Scopes.** `let result = 99; fn f() { print(1) } print(f())` gibt 99 aus (`expressions.cpp:265`).
-- **`o["x"]` liefert `null`.** Der Key ist `propVal.toString()`, also `{ type: "string", ...}` statt `x` (`interpreter.cpp:175`).
-- **`declareVar` gibt das verschobene `value` zurück.** In der REPL zeigt `let s = "x";` daher `value: ""`.
-- **`&&` und `||` werten immer beide Seiten aus** und liefern immer `bool` (bestätigt mit einer Funktion, die `evaluated` druckt).
-- **Vergleiche.** `"a" < "b"` ist `false`, weil `.number` verglichen wird (`expressions.cpp:125-141`). `a == a` ist bei Arrays, Objekten und Funktionen immer `false`.
-- **`if`-Blöcke haben keinen eigenen Scope.** `if true { let inner = 1; } print(inner)` gibt 1 aus, `while` legt dagegen pro Iteration einen neuen Scope an.
-- **Zahlen.** `print(1234567)` ergibt `1.23457e+06`. Zahlen sind 32-Bit-`float`. `1/0` und `5 % 0` ergeben still `0`. Ein zu großes Literal ergibt `0`, weil `parse_float` die Exception schluckt. `%` schneidet Nachkommastellen ab und ist bei Überlauf UB.
-- **Sonstiges.** `"héllo".length` ist 6 (Bytes statt Zeichen). `-"a"` ist still `null`. `print` auf Arrays gibt `Can not print <array>` aus. Zuweisung an `a[0]` und `o.x` wird mit einer Meldung abgelehnt. `a[-1]` ist `null`.
+Zu K4: Mit abschneidendem `%` in der Testkopie läuft `flingstd/demo.fling` wie erwartet durch (inklusive absichtlicher Panic am Ende). Entweder `trunc` als natives Builtin bereitstellen oder die std anpassen.
 
-## Build, FFI und Tests
+## Weitere Laufzeit- und Parserfehler
 
-Der Rust-Build und die Testdateien kompilieren nicht, und mehrere Dateien sind in CMake nicht eingebunden.
+- `5 % 0` ergibt `-nan`, `1/0` ergibt `0`.
+- Undefinierte Variablen und `const`-Zuweisung werden nur auf `cout` gemeldet; Exit-Code bleibt 0. Eine undefinierte Variable erzeugt zwei Meldungen.
+- `o["x"]` liefert `null` (Key ist die Debug-Darstellung).
+- `o.x = 2` und `a[0] = 2` werden abgelehnt, Exit-Code 0.
+- `&&`/`||` haben gleichen Rang und kein Short-Circuit: `1 || 0 && 0` = `false`.
+- `"a" < "b"` = `false`, Arrays sind nie gleich sich selbst.
+- `result` aus einem Eltern-Scope ersetzt `null`-Rückgaben.
+- `if`-Blöcke haben keinen eigenen Scope.
+- `print` kann keine Arrays, zeigt Objekte als `<object>`, Fling-Funktionen als `<unknown>`; große Zahlen als `1.23457e+06`.
+- `else if`, `f().x`, `f()[0]`, `{ a }`, `{"x": 1}`, `3.14` sind Syntaxfehler.
+- `let s = "x";` liefert in REPL/`execute` einen leeren String (Wert nach `move` zurückgegeben).
+- Zeilennummern: CRLF zählt doppelt, Umbrüche in Strings zählen nicht.
+- Unterminierte Strings erzeugen irreführende Folgefehler; einzelnes `&`/`|` wird nur gemeldet und übersprungen.
+- `expect()` gibt Fehler doppelt aus und nennt oft `Unknown` als erwarteten Typ.
+- Ein fehlgeschlagener Import gilt trotzdem als geladen (Code).
 
-- **`ffi.cpp:31` und `:55` kompilieren nicht.** `evaluate(program, *env)` übergibt ein `Environment&` statt eines `shared_ptr`, dadurch scheitert `build.rs`. `src/main.rs` hat hartcodierte Dateinamen und läuft danach in die endlose REPL.
-- **REPL ohne EOF-Check.** Weder `fling.cpp` noch `ffi.cpp` prüfen den Rückgabewert von `getline`. Aktuell crasht das durch den Leer-Quelltext-Fehler, vorher war es eine Endlosschleife.
-- **`test/test_parser.cpp` und `test.hpp` kompilieren nicht.** Sie inkludieren `../src/frontend/...`, das es nicht gibt, und der benutzte `Parser`-Konstruktor existiert nicht. Es gibt kein CMake-Target dafür.
-- **`wasm/fling-wasm.cpp:18`** inkludiert `"em.cpp"`, die Datei liegt aber in `cpp/wasm/` (nur aus dem Code gelesen).
-- **`CMakeLists.txt:10`.** `if (MSVC)` steht vor `project()`, dort ist `MSVC` wohl noch nicht gesetzt. `fling_c.cpp`, `rustffi/`, `cpp/wasm/` und `test/` sind nicht in den Targets (nicht mit MSVC geprüft).
-- **`main.cpp`.** Relative Pfade (`../../../testcode.txt`), kein `try/catch`, die REPL blockiert am Ende.
-- **Totcode und Kleinigkeiten.** Der `dllloader`-Block in `envirments.cpp` ist durch `FLING_NOSTD` tot und falsch (`toString()` als Pfad). `ast::toString` (`ast.cpp:27`) addiert einen `int` auf ein Stringliteral, also Zeigerarithmetik. `ERROR` in `util.hpp` nutzt `std::format` ohne Include. `-Wreorder` in `FunctionDeclaration` und `CallExpr`. `std.fling` nutzt `function`, `return` und `_` und ist kein gültiges Fling. `README.md` und `Features.md` sind fast leer.
+## Stabilität und Performance
 
-## Empfohlene Reihenfolge zum Beheben
+- 200 000 unäre `-` → Segfault (Tiefenschutz nur in `parse_expr`).
+- Parser ist quadratisch (`erase(begin())`): 20 000 Zeilen ≈ 11,7 s.
+- Speicherlecks durch Zyklus Funktion ↔ Environment (schon `fn f(){1} f()`: 2,5 KB).
+- 20 Mio. Schleifendurchläufe dauern über 40 s (neues Environment pro Durchlauf).
 
-Zuerst Lexer und Parser stabilisieren, dann Fehler an allen Einstiegspunkten fangen, zuletzt Speicher und Build.
+## Build, Pakete, Tests
 
-1. **Lexer und Parser.** Leeren Quelltext und das Shebang-Skip beheben, jede `nullptr`-Rückgabe durch `throw SyntaxError` ersetzen, Operatoren nur nach Token-Typ erkennen, optionales `;` zulassen, Positionsindex statt `erase`.
-2. **Fehlerbehandlung an den Einstiegspunkten.** `catch` in `runFile`, `runCode`, `main.cpp`, `ffi.cpp` und `em.cpp`. Für WASM `-fexceptions` setzen, sonst bleibt das wirkungslos. Die Rust-Bridge auf `Result<>` umstellen.
-3. **Laufzeit.** String-Indexierung absichern, Rekursionsgrenze einführen, Laufzeitfehler als `RuntimeError` werfen, Referenzzyklus der Funktions-Environments auflösen.
-4. **Build und Tests.** `ffi.cpp` korrigieren, CMake-Targets für Tests, FFI und WASM ergänzen, die Probe-Skripte als Regressionstests ins Projekt legen.
+- `std.hpp` ist veraltet: `flingstd/std.fling` nutzt inzwischen `@base`/`println`, `slicer.py` wurde nicht neu ausgeführt.
+- `build.rs` nennt `cpp/stdcpp.cpp` (richtig: `cpp/std/stdcpp.cpp`), `stdmanager.cpp` fehlt (Code).
+- `build.rs` und `wasm/build.mjs` setzen `FLING_PROJECT_VERSION` nicht; `build.mjs` listet die std-Quellen nicht (Code).
+- `test/test.hpp` inkludiert `../src/frontend/…` und kompiliert nicht.
+- `wasm/index.js`: `create(options)` ignoriert `options` (Code).
+- Versionen uneinheitlich: `version` 0.2.0, npm 0.1.2, Cargo 0.1.0.
+- Lizenz widersprüchlich: `LICENSE` ist Apache 2.0, `package.json` sagt MIT; `license.txt` ist nur ein Platzhalter.
+
+## Status der Befunde vom 27. November
+
+| Befund | Status |
+|---|---|
+| String-Literale als Operatoren | behoben |
+| `;` nach Ausdrücken | oben-level und in Funktionen behoben, in Blöcken jetzt Absturz (K2) |
+| `_` in Namen, String-Escapes, leerer Quelltext | behoben |
+| Redeklaration nur Ausgabe | behoben (Fehler wird geworfen); andere Fälle offen |
+| Rekursion ohne Grenze, `"abc"[1]` | behoben |
+| REPL ohne EOF-Prüfung, `ffi.cpp`-Aufruf von `evaluate` | behoben |
+| `o["x"]`, Short-Circuit, Vergleiche, `result`, Lecks, O(n²) | offen |
+
+## Empfohlene Reihenfolge
+
+1. K1 beheben (wenige Zeilen) und einen Build in CI aufnehmen.
+2. K2/K3: `nullptr` in Blöcken nicht übernehmen.
+3. K5: `loaded` pro globalem Environment speichern.
+4. K4: `%`-Semantik festlegen, std anpassen, `slicer.py` im Build ausführen.
+5. Probe-Fälle als Regressionstests ablegen, `build.rs`/`build.mjs` nachziehen.
+6. Danach Fehler als Exceptions, `o["x"]`, Short-Circuit, Parser-Index.

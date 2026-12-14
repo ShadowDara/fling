@@ -19,3 +19,6 @@ build:
 run:
 	$(MAKE) build
 	./build/fling-lang
+
+runp:
+	./dbuild/fling-lang ./example_proj/main.fling
