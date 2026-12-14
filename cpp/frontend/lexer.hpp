@@ -2,18 +2,16 @@
 
 #pragma once
 
-#include <string_view>
-#include <string>
-#include <vector>
-#include <ostream>
-#include <unordered_map>
-#include <iostream>
 #include <cctype>
+#include <iostream>
 #include <memory>
-
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 #include "errors.hpp"
-
 
 namespace fling
 {
@@ -37,25 +35,25 @@ namespace fling
             Else,
             While,
 
-            Semicolon, // ;
-            Equals, // =
-			CompundEquals, // +=, -=, *=, /=, %=
+            Semicolon,     // ;
+            Equals,        // =
+            CompundEquals, // +=, -=, *=, /=, %=
 
-            Comma,   // ,
-            Colon,   // :
-            Dot,     // .
+            Comma, // ,
+            Colon, // :
+            Dot,   // .
 
-            OpenParen, // (
-            CloseParen, // )
-            OpenSquaredBrace, // [
+            OpenParen,         // (
+            CloseParen,        // )
+            OpenSquaredBrace,  // [
             CloseSquaredBrace, // ]
-			OpenCurlyBrace, // {
-            CloseCurlyBrace, // }
+            OpenCurlyBrace,    // {
+            CloseCurlyBrace,   // }
 
             // Calculation Operators
             BinaryOperator,
 
-            //Illegal,
+            // Illegal,
             Eof, // Signal end of File
         };
 
@@ -70,7 +68,7 @@ namespace fling
             std::string value;
             TokenType type;
 
-			// For Debugging and Error Reporting
+            // For Debugging and Error Reporting
             int line = 0;
             int column = 0;
         };
@@ -83,7 +81,7 @@ namespace fling
          */
         std::string tokenTypeToString(TokenType type);
 
-        std::ostream &operator<<(std::ostream &os, const Token &token);
+        std::ostream& operator<<(std::ostream& os, const Token& token);
 
         // peek function
         bool match(const std::vector<char>& src, size_t i, char expected);
@@ -99,7 +97,7 @@ namespace fling
          * @param std::string as the source which need to be checked
          * @return true if the string is alphabetic
          */
-        bool isAlpha(const std::string &src);
+        bool isAlpha(const std::string& src);
 
         /**
          * Check if a single char is alphabetic
@@ -117,7 +115,7 @@ namespace fling
          * @param std::string which should be checked
          * @return true if the input is an Integer
          */
-        bool isInt(const std::string &str);
+        bool isInt(const std::string& str);
 
         /**
          * Chefck if a char is an valid Integer
@@ -153,7 +151,7 @@ namespace fling
          * @param std::string, the Input Code
          * @return an Vector of Tokens
          */
-        std::vector<Token> tokenize(const std::string &input);
+        std::vector<Token> tokenize(const std::string& input);
 
         extern std::unordered_map<std::string, TokenType> KEYWORDS;
     } // namespace lexer

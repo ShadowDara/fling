@@ -15,36 +15,54 @@ namespace fling
             {
                 return "Number";
             }
-            case TokenType::Identifier:
                 return "Identifier";
             case TokenType::Equals:
+            {
                 return "Equals";
+            }
             case TokenType::OpenParen:
+            {
                 return "OpenParen";
+            }
             case TokenType::CloseParen:
+            {
                 return "CloseParen";
+            }
             case TokenType::BinaryOperator:
+            {
                 return "BinaryOperator";
+            }
             case TokenType::Let:
+            {
                 return "Let";
+            }
             case TokenType::If:
+            {
                 return "If";
+            }
             case TokenType::Else:
+            {
                 return "Else";
+            }
             case TokenType::While:
+            {
                 return "While";
+            }
             case fling::lexer::TokenType::Eof:
+            {
                 return "EndOfFile";
+            }
             default:
+            {
                 return "Unknown";
+            }
             }
         }
 
-        std::ostream &operator<<(std::ostream &os, const Token &token)
+        std::ostream& operator<<(std::ostream& os, const Token& token)
         {
-            os << "Token(type=\"" << tokenTypeToString(token.type)
-                << "\", value=\"" << token.value << "\") Line: " << token.line
-                << " Column: " << token.column;
+            os << "Token(type=\"" << tokenTypeToString(token.type) << "\", value=\"" << token.value
+               << "\") Line: " << token.line << " Column: " << token.column;
             return os;
         }
 
@@ -60,7 +78,7 @@ namespace fling
         }
 
         // Check if string is alphabetic
-        bool isAlpha(const std::string &src)
+        bool isAlpha(const std::string& src)
         {
             for (char c : src)
             {
@@ -79,10 +97,12 @@ namespace fling
         }
 
         // Check if string is integer
-        bool isInt(const std::string &str)
+        bool isInt(const std::string& str)
         {
             if (str.empty())
+            {
                 return false;
+            }
             for (char c : str)
             {
                 if (!std::isdigit(static_cast<unsigned char>(c)))
@@ -103,7 +123,7 @@ namespace fling
         bool isNewline(char c)
         {
             return c == '\n' || c == '\r';
-		}
+        }
 
         // Whitespace check
         bool isSkippable(char c)
@@ -112,7 +132,7 @@ namespace fling
         }
 
         // Token-Erzeuger
-        Token token(const std::string &value, TokenType type, int line, int column)
+        Token token(const std::string& value, TokenType type, int line, int column)
         {
             return Token{value, type, line, column};
         }
@@ -121,34 +141,11 @@ namespace fling
          * a list of Keywords and Identifiers for the Language
          */
         std::unordered_map<std::string, TokenType> KEYWORDS = {
-            {
-                "let",
-                TokenType::Let
-            },
-            {
-                "const",
-                TokenType::Const
-            },
-            {
-                "fn",
-                TokenType::Fn
-            },
-            {
-                "if",
-                TokenType::If
-            },
-            {
-                "else",
-                TokenType::Else
-            },
-            {
-                "while",
-                TokenType::While
-            }
-        };
+            {"let", TokenType::Let}, {"const", TokenType::Const}, {"fn", TokenType::Fn},
+            {"if", TokenType::If},   {"else", TokenType::Else},   {"while", TokenType::While}};
 
         // Tokenizer
-        std::vector<Token> tokenize(const std::string &sourceCode)
+        std::vector<Token> tokenize(const std::string& sourceCode)
         {
             std::vector<Token> tokens;
             std::vector<char> src(sourceCode.begin(), sourceCode.end());
@@ -156,10 +153,10 @@ namespace fling
             int line = 1;
             int column = 1;
 
-            //int loopstart = 0;
+            // int loopstart = 0;
 
             // Skip # for shebangs on linux, but skip it everywhere
-            //if (src[0] == '#')
+            // if (src[0] == '#')
             //{
             //    loopstart++;
             //}
@@ -203,16 +200,16 @@ namespace fling
                     i++;
                     break;
 
-				// Opening Curly Brace
+                // Opening Curly Brace
                 case '{':
                     tokens.push_back(token("{", TokenType::OpenCurlyBrace, line, column));
                     i++;
-					break;
+                    break;
 
-				// Closing Curly Brace
+                // Closing Curly Brace
                 case '}':
                     tokens.push_back(token("}", TokenType::CloseCurlyBrace, line, column));
-					i++;
+                    i++;
                     break;
 
                 // Opening Squared Brace
@@ -229,7 +226,7 @@ namespace fling
 
                 // Addition Operator
                 case '+':
-					// += Operator
+                    // += Operator
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
                         tokens.push_back(token("+=", TokenType::CompundEquals, line, column));
@@ -237,8 +234,8 @@ namespace fling
                     }
                     else
                     {
-                        tokens.push_back(token(std::string(1, current),
-                            TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token(std::string(1, current), TokenType::BinaryOperator,
+                                               line, column));
                         i++;
                     }
                     break;
@@ -253,15 +250,15 @@ namespace fling
                     }
                     else
                     {
-                        tokens.push_back(token(std::string(1, current),
-                            TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token(std::string(1, current), TokenType::BinaryOperator,
+                                               line, column));
                         i++;
                     }
                     break;
 
                 // Multiplication Operator
                 case '*':
-					// *= Operator
+                    // *= Operator
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
                         tokens.push_back(token("*=", TokenType::CompundEquals, line, column));
@@ -269,17 +266,17 @@ namespace fling
                     }
                     else
                     {
-                        tokens.push_back(token(std::string(1, current),
-                            TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token(std::string(1, current), TokenType::BinaryOperator,
+                                               line, column));
                         i++;
                     }
                     break;
-                
+
                 // # for Comments
                 case '#':
                 {
                     // Kommentar erkennen
-                    
+
                     // Skip "#"
                     i++;
 
@@ -312,7 +309,7 @@ namespace fling
 
                     if (i + 1 < src.size() && src[i + 1] == '=')
                     {
-						// /= Operator
+                        // /= Operator
                         tokens.push_back(token("/=", TokenType::CompundEquals, line, column));
                         i += 2;
                     }
@@ -335,12 +332,12 @@ namespace fling
                     }
                     else
                     {
-                        tokens.push_back(token(std::string(1, current),
-                            TokenType::BinaryOperator, line, column));
+                        tokens.push_back(token(std::string(1, current), TokenType::BinaryOperator,
+                                               line, column));
                         i++;
                     }
                     break;
-                
+
                 // Smaller
                 case '<':
                 {
@@ -461,7 +458,7 @@ namespace fling
                     tokens.push_back(token(":", TokenType::Colon, line, column));
                     i++;
                     break;
-                
+
                 // Semicolon
                 case ';':
                     tokens.push_back(token(";", TokenType::Semicolon, line, column));
@@ -482,12 +479,24 @@ namespace fling
                             column += 2;
                             switch (escaped)
                             {
-                            case '"': str += '"'; break;
-                            case '\\': str += '\\'; break;
-                            case 'n': str += '\n'; break;
-                            case 'r': str += '\r'; break;
-                            case 't': str += '\t'; break;
-                            default: str += escaped; break;
+                            case '"':
+                                str += '"';
+                                break;
+                            case '\\':
+                                str += '\\';
+                                break;
+                            case 'n':
+                                str += '\n';
+                                break;
+                            case 'r':
+                                str += '\r';
+                                break;
+                            case 't':
+                                str += '\t';
+                                break;
+                            default:
+                                str += escaped;
+                                break;
                             }
                         }
                         else
@@ -529,8 +538,7 @@ namespace fling
                         i++;
 
                         // danach Buchstaben, Zahlen oder Unterstriche
-                        while (i < src.size() &&
-                            (isAlphaNumeric(src[i]) || src[i] == '_'))
+                        while (i < src.size() && (isAlphaNumeric(src[i]) || src[i] == '_'))
                         {
                             ident += src[i];
                             i++;
@@ -549,11 +557,12 @@ namespace fling
 
                     else
                     {
-                        std::cout << "Unrecognized character in source: "
-                            << current << " ASCII: " << (int)current << std::endl;
-                        
+                        std::cout << "Unrecognized character in source: " << current
+                                  << " ASCII: " << (int)current << std::endl;
+
                         // Return empty Vector
-                        throw SyntaxError(std::string("Unbekanntes Zeichen: ") + current, line, column);
+                        throw SyntaxError(std::string("Unbekanntes Zeichen: ") + current, line,
+                                          column);
                     }
 
                     break;

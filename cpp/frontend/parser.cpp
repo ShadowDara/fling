@@ -18,8 +18,7 @@ namespace fling
         // Function to check if end of file is reached
         bool Parser::not_eof()
         {
-            return !tokens.empty() &&
-                   tokens[0].type != lexer::TokenType::Eof;
+            return !tokens.empty() && tokens[0].type != lexer::TokenType::Eof;
         }
 
         // Function to get the current token
@@ -41,7 +40,7 @@ namespace fling
         }
 
         // Function to expect a specific Token Type
-        fling::lexer::Token Parser::expect(fling::lexer::TokenType type, const std::string &context)
+        fling::lexer::Token Parser::expect(fling::lexer::TokenType type, const std::string& context)
         {
             lexer::Token tk = at();
 
@@ -51,26 +50,25 @@ namespace fling
 
                 std::cerr << "Context: " << context << "\n";
 
-                std::cerr << "Expected: " << tokenTypeToString(type)
-                          << " ASCII: "
+                std::cerr << "Expected: " << tokenTypeToString(type) << " ASCII: "
                           << (tokenTypeToString(type).empty() ? 0 : int(tokenTypeToString(type)[0]))
                           << "\n";
 
-                std::cerr << "Found: " << tokenTypeToString(tk.type)
-                          << " (\"" << tk.value << "\") ASCII: ";
+                std::cerr << "Found: " << tokenTypeToString(tk.type) << " (\"" << tk.value
+                          << "\") ASCII: ";
                 for (char c : tk.value)
+                {
                     std::cerr << int(c) << " ";
+                }
                 std::cerr << "\n";
 
-                std::cerr << "Location: line " << tk.line
-                          << ", column " << tk.column << "\n";
+                std::cerr << "Location: line " << tk.line << ", column " << tk.column << "\n";
 
                 std::cerr << "====================\n";
 
-                throw SyntaxError(
-                    context + " (erwartet: " + tokenTypeToString(type) +
-                    ", gefunden: \"" + tk.value + "\")",
-                    tk.line, tk.column);
+                throw SyntaxError(context + " (erwartet: " + tokenTypeToString(type) +
+                                      ", gefunden: \"" + tk.value + "\")",
+                                  tk.line, tk.column);
             }
 
             return eat();
@@ -113,7 +111,7 @@ namespace fling
 
             // Default
             default:
-            {    // For now, we only parse expressions (identifiers / literals)
+            { // For now, we only parse expressions (identifiers / literals)
                 // and wrap them as statements.
                 return parse_expr();
             }
@@ -124,15 +122,16 @@ namespace fling
         std::unique_ptr<fling::ast::Stmt> Parser::parse_stmt_block()
         {
             auto block = std::make_unique<fling::ast::Program>();
-            
-            while (this->at().type != lexer::TokenType::CloseCurlyBrace && this->at().type != lexer::TokenType::Eof)
+
+            while (this->at().type != lexer::TokenType::CloseCurlyBrace &&
+                   this->at().type != lexer::TokenType::Eof)
             {
                 block->body.push_back(this->parse_stmt());
-            
             }
-            
-            this->expect(lexer::TokenType::CloseCurlyBrace, "Block muss mit '}' geschlossen werden");
-            
+
+            this->expect(lexer::TokenType::CloseCurlyBrace,
+                         "Block muss mit '}' geschlossen werden");
+
             return block;
         }
 
@@ -146,7 +145,8 @@ namespace fling
             auto thenBranch = this->parse_stmt_block();
 
             std::unique_ptr<fling::ast::Stmt> elseBranch = nullptr;
-            if (this->at().type == lexer::TokenType::Else) {
+            if (this->at().type == lexer::TokenType::Else)
+            {
                 this->eat(); // eat 'else'
                 this->expect(lexer::TokenType::OpenCurlyBrace, "Erwarte '{' nach else");
                 elseBranch = this->parse_stmt_block();
@@ -168,10 +168,7 @@ namespace fling
             auto condition = this->parse_expr();
 
             // body
-            this->expect(
-                lexer::TokenType::OpenCurlyBrace,
-                "Expected '{' after while condition"
-            );
+            this->expect(lexer::TokenType::OpenCurlyBrace, "Expected '{' after while condition");
 
             auto body = this->parse_stmt_block();
 
@@ -192,7 +189,7 @@ namespace fling
 
             auto args = this->parse_agrs();
             std::vector<std::string> params;
-            for (const auto &arg : args)
+            for (const auto& arg : args)
             {
                 if (arg->kind != ast::NodeType::Identifier)
                 {
@@ -200,18 +197,21 @@ namespace fling
                     std::cerr
                         << "Inside function declaration expected parameters to be of type string."
                         << std::endl;
-                    
-                    throw SyntaxError("Inside function declaration expected parameters to be of type string.", 0, 0);
+
+                    throw SyntaxError(
+                        "Inside function declaration expected parameters to be of type string.", 0,
+                        0);
                 }
 
-                auto *ident = static_cast<ast::Identifier *>(arg.get());
+                auto* ident = static_cast<ast::Identifier*>(arg.get());
                 params.push_back(ident->symbol);
             }
 
             this->expect(lexer::TokenType::OpenCurlyBrace,
                          "Expected function body following declaration");
 
-            std::vector<std::unique_ptr<ast::Stmt>> body = std::vector<std::unique_ptr<ast::Stmt>>();
+            std::vector<std::unique_ptr<ast::Stmt>> body =
+                std::vector<std::unique_ptr<ast::Stmt>>();
             while (this->at().type != lexer::TokenType::Eof &&
                    this->at().type != lexer::TokenType::CloseCurlyBrace)
             {
@@ -237,12 +237,12 @@ namespace fling
         //
         std::unique_ptr<fling::ast::Stmt> Parser::parse_var_declaration()
         {
-            bool isConstant =
-                (this->eat().type == lexer::TokenType::Const);
+            bool isConstant = (this->eat().type == lexer::TokenType::Const);
 
-            std::string identifier = this->expect(lexer::TokenType::Identifier,
-                                                  "Expected identifier name following let | const keywords")
-                                         .value;
+            std::string identifier =
+                this->expect(lexer::TokenType::Identifier,
+                             "Expected identifier name following let | const keywords")
+                    .value;
 
             if (this->at().type == lexer::TokenType::Semicolon)
             {
@@ -253,7 +253,8 @@ namespace fling
                               << std::endl;
 
                     // Return Nullpointer
-                    throw SyntaxError("Must assigne value to a Constant expression. No value provided.", 0, 0);
+                    throw SyntaxError(
+                        "Must assigne value to a Constant expression. No value provided.", 0, 0);
                 }
 
                 auto var = std::make_unique<ast::VarDeclaration>();
@@ -297,7 +298,13 @@ namespace fling
                         throw SyntaxError("Ausdruck zu tief verschachtelt", 0, 0);
                     }
                 }
-                ~Guard() { if (depth > 0) --depth; }
+                ~Guard()
+                {
+                    if (depth > 0)
+                    {
+                        --depth;
+                    }
+                }
             } guard;
 
             return this->parse_assignment_expr();
@@ -308,10 +315,8 @@ namespace fling
         {
             auto left = this->parse_comparison_expr();
 
-            while (
-                (this->at().type != lexer::TokenType::String && this->at().value == "&&") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "||")
-            )
+            while ((this->at().type != lexer::TokenType::String && this->at().value == "&&") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "||"))
             {
                 std::string op = this->eat().value;
                 auto right = this->parse_comparison_expr();
@@ -332,16 +337,14 @@ namespace fling
         {
             auto left = this->parse_additive_expr();
 
-            while (
-                (this->at().type != lexer::TokenType::String && this->at().value == "==") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "!=") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "<")  ||
-                (this->at().type != lexer::TokenType::String && this->at().value == ">")  ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "<=") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == ">=") ||
-				(this->at().type != lexer::TokenType::String && this->at().value == "=<") ||
-				(this->at().type != lexer::TokenType::String && this->at().value == "=>")
-            )
+            while ((this->at().type != lexer::TokenType::String && this->at().value == "==") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "!=") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "<") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == ">") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "<=") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == ">=") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "=<") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "=>"))
             {
                 std::string op = this->eat().value;
                 auto right = this->parse_additive_expr();
@@ -362,7 +365,7 @@ namespace fling
         {
             auto left = this->parse_logical_expr();
 
-			// Normal Assignment: a = b
+            // Normal Assignment: a = b
             if (this->at().type == lexer::TokenType::Equals)
             {
                 this->eat(); // eat the equals token
@@ -373,15 +376,15 @@ namespace fling
                 return assignExpr;
             }
 
-			// Compound Assignment: a += b, a -= b, a *= b, a /= b, a %= b
+            // Compound Assignment: a += b, a -= b, a *= b, a /= b, a %= b
             if (this->at().type == lexer::TokenType::CompundEquals)
             {
                 auto token = this->eat();
-				auto right = this->parse_assignment_expr();
+                auto right = this->parse_assignment_expr();
                 auto assignExpr = std::make_unique<ast::AssignmentExpr>();
                 assignExpr->assignme = std::move(left); // copy left expression
-				assignExpr->value = std::move(right);
-				
+                assignExpr->value = std::move(right);
+
                 if (token.value == "+=")
                 {
                     assignExpr->op = ast::AssignmentOperator::PlusEquals;
@@ -400,16 +403,16 @@ namespace fling
                 }
                 else if (token.value == "%=")
                 {
-					assignExpr->op = ast::AssignmentOperator::ModuloEquals;
+                    assignExpr->op = ast::AssignmentOperator::ModuloEquals;
                 }
                 else
                 {
-					assert(false && "Unknown compound assignment operator");
-                    
-                    throw SyntaxError("Unknown compound assignment operator", 0,0 );
+                    assert(false && "Unknown compound assignment operator");
+
+                    throw SyntaxError("Unknown compound assignment operator", 0, 0);
                 }
 
-				return assignExpr;
+                return assignExpr;
             }
 
             return left;
@@ -427,7 +430,8 @@ namespace fling
             {
                 // { key }
 
-                // Wenn das nächste Token ein Komma ist, überspringen wir es (optional trailing comma)
+                // Wenn das nächste Token ein Komma ist, überspringen wir es (optional trailing
+                // comma)
                 if (this->at().type == lexer::TokenType::Comma)
                 {
                     this->eat();
@@ -458,7 +462,8 @@ namespace fling
                     // Shorthand Property: { key }
                     auto property = std::make_unique<ast::Property>();
                     property->key = key;
-                    property->value = std::make_unique<ast::Identifier>(key); // value is the identifier itself
+                    property->value =
+                        std::make_unique<ast::Identifier>(key); // value is the identifier itself
                     properties.push_back(std::move(property));
                     continue;
                 }
@@ -498,7 +503,8 @@ namespace fling
             assert(left != nullptr);
 
             // For Addition and Subtraction
-            while ((this->at().type != lexer::TokenType::String && this->at().value == "+") || (this->at().type != lexer::TokenType::String && this->at().value == "-"))
+            while ((this->at().type != lexer::TokenType::String && this->at().value == "+") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "-"))
             {
                 std::string callculation_operator = this->eat().value;
                 auto right = parse_multiplicitave_expr();
@@ -526,10 +532,9 @@ namespace fling
             assert(left != nullptr);
 
             // For Division, Multiplication and Modulo
-            while (
-                (this->at().type != lexer::TokenType::String && this->at().value == "/") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "*") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "%"))
+            while ((this->at().type != lexer::TokenType::String && this->at().value == "/") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "*") ||
+                   (this->at().type != lexer::TokenType::String && this->at().value == "%"))
             {
                 std::string callculation_operator = this->eat().value;
                 auto right = this->parse_unary_expr();
@@ -554,10 +559,8 @@ namespace fling
         // Unary Expression !true, -x
         std::unique_ptr<fling::ast::Expr> Parser::parse_unary_expr()
         {
-            if (
-                (this->at().type != lexer::TokenType::String && this->at().value == "!") ||
-                (this->at().type != lexer::TokenType::String && this->at().value == "-")
-            )
+            if ((this->at().type != lexer::TokenType::String && this->at().value == "!") ||
+                (this->at().type != lexer::TokenType::String && this->at().value == "-"))
             {
                 std::string op = this->eat().value;
 
@@ -597,8 +600,8 @@ namespace fling
         }
 
         // Function to parse a Call Expression
-        std::unique_ptr<fling::ast::Expr> Parser::parse_call_expr(
-            std::unique_ptr<fling::ast::Expr> caller)
+        std::unique_ptr<fling::ast::Expr>
+        Parser::parse_call_expr(std::unique_ptr<fling::ast::Expr> caller)
         {
             auto callExpr = std::make_unique<ast::CallExpr>(std::move(caller), parse_agrs());
 
@@ -663,7 +666,8 @@ namespace fling
                 return object;
             }
 
-            while (at().type == lexer::TokenType::Dot || at().type == lexer::TokenType::OpenSquaredBrace)
+            while (at().type == lexer::TokenType::Dot ||
+                   at().type == lexer::TokenType::OpenSquaredBrace)
             {
                 auto theoperator = eat();
                 std::unique_ptr<ast::Expr> property;
@@ -678,8 +682,8 @@ namespace fling
                     // Null-Check ZUERST, dann erst dereferenzieren
                     if (!property || property->kind != ast::NodeType::Identifier)
                     {
-                        throw SyntaxError("Nach '.' wird ein Identifier erwartet",
-                                          theoperator.line, theoperator.column);
+                        throw SyntaxError("Nach '.' wird ein Identifier erwartet", theoperator.line,
+                                          theoperator.column);
                     }
                 }
                 else
@@ -691,14 +695,15 @@ namespace fling
                            "Missing closing Squared Brace in computed value");
                 }
 
-                object = std::make_unique<ast::MemberExpr>(std::move(object), std::move(property), computed);
+                object = std::make_unique<ast::MemberExpr>(std::move(object), std::move(property),
+                                                           computed);
             }
 
             return object; // Rückgabe nicht vergessen!
         }
 
         // Function to parse a float Value
-        float Parser::parse_float(const std::string &value)
+        float Parser::parse_float(const std::string& value)
         {
             try
             {
@@ -767,9 +772,8 @@ namespace fling
                     break;
                 }
 
-                this->expect(
-                    fling::lexer::TokenType::CloseSquaredBrace,
-                    "Expected closing square brace after array literal");
+                this->expect(fling::lexer::TokenType::CloseSquaredBrace,
+                             "Expected closing square brace after array literal");
 
                 return arr;
             }
@@ -780,14 +784,14 @@ namespace fling
                 this->eat(); // Eat the opening Token
                 auto expr = this->parse_expr();
 
-                this->expect(
-                    fling::lexer::TokenType::CloseParen,
-                    "Unexpected Token found inside parenthesised expression. Expected closing parenthesis"); // Eat the closing Parenthesis
-                
+                this->expect(fling::lexer::TokenType::CloseParen,
+                             "Unexpected Token found inside parenthesised expression. Expected "
+                             "closing parenthesis"); // Eat the closing Parenthesis
+
                 // Null Check
                 assert(expr != nullptr);
 
-                return expr;                                                                                 // Return the inner Expression
+                return expr; // Return the inner Expression
             }
 
             // Open Curly Brace {
@@ -805,16 +809,15 @@ namespace fling
                 return obj;
             }
 
-			// Equals Type
+            // Equals Type
             case fling::lexer::TokenType::Equals:
             {
-                std::cerr << "Equasl token lol "
-                          << this->at() << std::endl;
+                std::cerr << "Equasl token lol " << this->at() << std::endl;
                 this->eat(); // Remove the Error
-                
-                throw SyntaxError("Unerwartetes Token \"=\" (kein linker Operand)",
-                                  tk.line, tk.column);
-			}
+
+                throw SyntaxError("Unerwartetes Token \"=\" (kein linker Operand)", tk.line,
+                                  tk.column);
+            }
 
             // Skip semicolon;
             case fling::lexer::TokenType::Semicolon:
@@ -826,14 +829,12 @@ namespace fling
             // Default Type for Unexpected Tokens
             default:
             {
-                cout << "Unexpected Token found during Parsing: "
-                     << this->at() << endl;
-                
+                cout << "Unexpected Token found during Parsing: " << this->at() << endl;
+
                 // Remove the Error
                 this->eat();
 
-                throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"",
-                                tk.line, tk.column);
+                throw SyntaxError("Unerwartetes Token: \"" + tk.value + "\"", tk.line, tk.column);
             }
             }
         }
@@ -854,7 +855,7 @@ namespace fling
         //
 
         // Function to produec AST
-        fling::ast::Program Parser::produceAST(const std::string &sourceCode)
+        fling::ast::Program Parser::produceAST(const std::string& sourceCode)
         {
             this->tokens = fling::lexer::tokenize(sourceCode);
 
