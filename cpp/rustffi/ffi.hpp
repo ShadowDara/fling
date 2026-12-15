@@ -17,7 +17,7 @@
 void runREPL();
 
 // Function to execute a File
-void run_file(rust::Str filename);
+void run_file(rust::Str filename, rust::Str arguments);
 
 // Execute the project runner from fling.plain.
-void run_project();
+void run_project(rust::Str arguments);

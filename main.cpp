@@ -11,6 +11,7 @@
 #include <string>
 #include <cassert> // Für assert()
 #include <fstream>
+#include <vector>
 
 using namespace fling;
 using namespace fling::ast;
@@ -77,6 +78,11 @@ int main(int argc, char** argv)
             {
                 Parser parser;
                 auto env = std::make_shared<Environment>(nullptr);
+                env->arguments.reserve(static_cast<std::size_t>(argc));
+                for (int i = 0; i < argc; ++i)
+                {
+                    env->arguments.emplace_back(argv[i]);
+                }
                 Program program =
                     parser.produceAST("import(\"@___intern_runner\")");
                 (void)evaluate(program, env);
@@ -90,9 +96,15 @@ int main(int argc, char** argv)
         }
 
         bool ok = true;
+        std::vector<std::string> arguments;
+        arguments.reserve(static_cast<std::size_t>(argc));
+        for (int i = 0; i < argc; ++i)
+        {
+            arguments.emplace_back(argv[i]);
+        }
         for (int i = 1; i < argc; ++i)
         {
-            ok = runFile(argv[i]) && ok;
+            ok = runFile(argv[i], arguments) && ok;
         }
         return ok ? 0 : 1;
     }

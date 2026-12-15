@@ -10,10 +10,33 @@ using namespace fling::runtime::envirment;
 
 using namespace std;
 
+namespace {
+
+std::vector<std::string> splitArguments(rust::Str serialized)
+{
+    const std::string value(serialized);
+    std::vector<std::string> arguments;
+    std::size_t start = 0;
+    while (start <= value.size())
+    {
+        std::size_t end = value.find('\0', start);
+        if (end == std::string::npos)
+        {
+            arguments.emplace_back(value.substr(start));
+            break;
+        }
+        arguments.emplace_back(value.substr(start, end - start));
+        start = end + 1;
+    }
+    return arguments;
+}
+
+}
+
 // Fuehrt die Datei aus. Fehler (SyntaxError / RuntimeError / Datei nicht
 // lesbar) werden als C++-Exception geworfen; cxx wandelt sie auf der
 // Rust-Seite in ein Err(cxx::Exception) um (siehe bridge.rs: -> Result<()>).
-void run_file(rust::Str filename)
+void run_file(rust::Str filename, rust::Str arguments)
 {
     std::string file_str(filename);
 
@@ -28,7 +51,11 @@ void run_file(rust::Str filename)
         std::istreambuf_iterator<char>()
     );
 
-    fling::runCodeThrowing(content);
+    auto env = std::make_shared<Environment>(nullptr);
+    env->arguments = splitArguments(arguments);
+    Parser parser;
+    Program program = parser.produceAST(content);
+    (void)evaluate(program, env);
 }
 
 // REPL: faengt Fehler pro Eingabezeile selbst und endet bei EOF.
@@ -38,10 +65,11 @@ void runREPL()
     fling::runREPL();
 }
 
-void run_project()
+void run_project(rust::Str arguments)
 {
     Parser parser;
     auto env = std::make_shared<Environment>(nullptr);
+    env->arguments = splitArguments(arguments);
     Program program =
         parser.produceAST("import(\"@___intern_runner\")");
     (void)evaluate(program, env);

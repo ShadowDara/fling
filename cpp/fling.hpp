@@ -16,6 +16,7 @@
 #include <fstream>
 #include <memory> // F�r std::shared_ptr
 #include <chrono>
+#include <vector>
 
 namespace fling
 {
@@ -27,6 +28,10 @@ namespace fling
     // Faengt SyntaxError / RuntimeError, gibt sie auf cerr aus und
     // liefert false; true bei Erfolg.
     bool runFile(const std::string& filename);
+
+    // Function to run a File with the process arguments available to `@std_arg`.
+    bool runFile(const std::string& filename,
+                 const std::vector<std::string>& arguments);
 
     // REPL: beendet sich bei EOF (Ctrl-D / Ctrl-Z).
     void runREPL();

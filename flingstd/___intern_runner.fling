@@ -4,6 +4,7 @@
 import("@base")
 import("@std_plain")
 import("@std_file")
+import("@std_color")
 
 // load project file
 let text = File.read("./fling.plain");
@@ -11,7 +12,8 @@ let loaded = Plain.parse(text);
 
 // process data
 if loaded.ok {
-    print("Name:", Plain.get(loaded.text, "name"))
-    println("")
+    // start message
+    print(Ansi.green + "Starting project " + Plain.get(loaded.text, "name") + Ansi.reset + "\n")
 }
 
+import("main.fling")

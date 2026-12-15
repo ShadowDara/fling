@@ -266,6 +266,12 @@ void fling::reportError(const std::exception& e)
 // Function to run a File
 bool fling::runFile(const std::string& filename)
 {
+    return fling::runFile(filename, {});
+}
+
+bool fling::runFile(const std::string& filename,
+                    const std::vector<std::string>& arguments)
+{
     std::ifstream file{ filename };
     if (!file)
     {
@@ -279,7 +285,9 @@ bool fling::runFile(const std::string& filename)
 
     try
     {
-        runCodeThrowing(content);
+        auto env = std::make_shared<Environment>(nullptr);
+        env->arguments = arguments;
+        runCodeInEnvirment(content, env);
     }
     catch (const std::exception& e)
     {

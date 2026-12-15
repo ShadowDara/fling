@@ -1,0 +1,5 @@
+import("@std_arg")
+
+print("argc:", Arg.argc)
+print("argv:")
+print(Arg.argv)

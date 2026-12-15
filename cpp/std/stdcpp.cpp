@@ -786,3 +786,26 @@ void load_std_plain(std::shared_ptr<runtime::envirment::Environment> env)
 
     env->declareVar("Plain", std::move(plain), true);
 }
+
+void load_std_arg(std::shared_ptr<runtime::envirment::Environment> env)
+{
+    if (!env)
+    {
+        return;
+    }
+
+    RuntimeVal argv = RuntimeVal::Array({});
+    argv.elements.reserve(env->arguments.size());
+    for (const auto& argument : env->arguments)
+    {
+        argv.elements.push_back(RuntimeVal::String(argument));
+    }
+
+    RuntimeVal arg = RuntimeVal::Object();
+    arg.properties["argc"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::Number(static_cast<float>(env->arguments.size())));
+    arg.properties["argv"] =
+        std::make_unique<RuntimeVal>(std::move(argv));
+
+    env->declareVar("Arg", std::move(arg), true);
+}

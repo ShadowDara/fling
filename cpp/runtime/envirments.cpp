@@ -221,6 +221,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // native process-argument module
+                    else if (path == "@std_arg")
+                    {
+                        env->loaded.insert(path);
+                        load_std_arg(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // intern lib
                     else if (path == "@___intern_runner")
                     {

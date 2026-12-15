@@ -71,6 +71,7 @@ Primary    := Name | Number | String | "(" Expression ")"
 | `import("@std_file")` | `File.read`, `File.readLines`, `File.write`, `File.append`, `File.exists`, `File.remove` |
 | `import("@std_ini")` | `Ini.parse`, `Ini.load`, `Ini.get`, `Ini.set`, `Ini.sections`, `Ini.keys`, `Ini.remove` |
 | `import("@std_plain")` | `Plain.parse`, `Plain.toJson`, `Plain.get`, `Plain.set`, `Plain.remove` |
+| `import("@std_arg")` | `Arg.argc`, `Arg.argv` |
 
 ## 5. Fehlerklassen
 

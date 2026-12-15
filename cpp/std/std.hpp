@@ -418,5 +418,6 @@ inline constexpr char flinglicensetext[] =
 
 inline constexpr char ___intern_runner[] =
 "// intern runner lib for fling\n\n// imports\nimport(\"@base\")\nimport(\"@std_plain\")\nimport(\"@std_file\")\n"
-"\n// load project file\nlet text = File.read(\"./fling.plain\");\nlet loaded = Plain.parse(text);\n\n// pro"
-"cess data\nif loaded.ok {\n    print(\"Name:\", Plain.get(loaded.text, \"name\"))\n    println()\n}\n";
+"import(\"@std_color\")\n\n// load project file\nlet text = File.read(\"./fling.plain\");\nlet loaded = Plain"
+".parse(text);\n\n// process data\nif loaded.ok {\n    // start message\n    print(Ansi.green + \"Starting "
+"project \" + Plain.get(loaded.text, \"name\") + Ansi.reset + \"\\n\")\n}\n\nimport(\"main.fling\")\n";

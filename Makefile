@@ -31,6 +31,9 @@ runp: std dbuild
 runplain: std dbuild
 	./dbuild/fling-lang ./examples/plain_example.fling
 
+runarg: dbuild
+	./dbuild/fling-lang ./examples/arg_example.fling alpha beta
+
 mrun:
 	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
 	cmake --build dbuild --target macro-tets

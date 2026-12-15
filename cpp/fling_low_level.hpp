@@ -86,6 +86,17 @@ namespace fling::low_level
             constant);
     }
 
+    inline void setArguments(VM& vm,
+                             const std::vector<std::string>& arguments)
+    {
+        if (!vm)
+        {
+            throw std::invalid_argument(
+                "Cannot set arguments on a null Fling VM.");
+        }
+        vm->arguments = arguments;
+    }
+
     inline VM createVM()
     {
         return createEnvirment();
