@@ -1,98 +1,113 @@
 # Fling – Feature- und Fehleranalyse
 
-Stand: 14. Dezember 2026 · ersetzt die Fassung vom 27. November 2026
+Stand: 15. Dezember 2026 · ersetzt die Fassung vom 14. Dezember 2026
 
 ## Kurzfazit
 
-**Der aktuelle Quellstand kompiliert nicht.** Nach einem Minimalfix (nur in einer Testkopie) laufen die meisten Beispiele, aber drei schwere Regressionen bzw. Designfehler bleiben: `;` in `if`/`while`-Blöcken stürzt ab, `Math.trunc`/`floor`/`ceil`/`round` und die Zahlenausgabe der std sind falsch, und die std lässt sich nur in **einer** VM pro Prozess laden.
+Der **CMake-Debug-Build funktioniert** mit dem aktuellen GCC-Toolchain-Stand. Der vorherige kritische Buildfehler in `stdcpp.cpp` ist behoben.
 
-## Methode
+Die Korrektur für `;` in `if`/`else`/`while`-Blöcken ist ebenfalls wirksam: Sowohl ein Semikolon in einem Block als auch in einem Funktionsblock führt nicht mehr zum Absturz.
 
-- Gebaut mit g++ 13.3 (`-O2` und ASan/UBSan) direkt über alle Quellen, nicht über CMake.
-- Ausgeführt: alle mitgelieferten Skripte, `examples/low_level_std.cpp`, gezielte Probe-Skripte.
-- Testfix in der Kopie: `env.declareVar` → `env->declareVar` in `stdcpp.cpp`, `loaded` nicht mehr `static` + `extern`-Deklaration. Laufzeitbefunde gelten für diesen Stand.
-- Nicht gebaut: CMake, Cargo, Emscripten, MSVC. `ffi.cpp` nur Syntaxprüfung mit Stub für `rust/cxx.h`. Solche Punkte sind mit „(Code)“ markiert.
-- Am Quellcode wurde nichts geändert.
+Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzeitfehler, Short-Circuit-Auswertung, Objektzugriff, Parsergrenzen und Speicher-/Performance-Verhalten. Mehrere ältere Befunde sind inzwischen bestätigt behoben oder teilweise widerlegt.
 
-## Features
+## Verifikation
 
-| Bereich | Vorhanden |
+- Verifiziert mit CMake und GCC 16.2.1 in einem temporären Build-Verzeichnis.
+- `fling-lang`, `low-level-std-example` und `macro-tets` wurden erfolgreich gebaut.
+- Die reguläre Probe-Suite unter `probes/` wurde mit einem normal kompilierten Treiber ausgeführt.
+- Die Sanitizer-Suite konnte wegen einer fehlenden lokalen ASan-Bibliothek (`libasan.so.8.0.0`) nicht gestartet werden.
+- Der Demo-Skriptlauf `flingstd/test/demo.fling` erreichte die vorhandene absichtliche Assertion am Ende (`eins ist nicht zwei`) und lief bis dorthin durch.
+- Temporäre Probe-Skripte und generierte Dateien wurden nicht im Repository belassen.
+
+## Bestandene bzw. behobene Punkte
+
+| Befund | Aktueller Status |
 |---|---|
-| Werte | null, bool, Zahl (32-Bit-float), String, Array, Objekt, Funktion |
-| Anweisungen | `let`, `const`, `fn`, `if`/`else`, `while` |
-| Operatoren | `+ - * / %`, `== != < > <= >=` (auch `=<`, `=>`), `&& \|\| !`, unär `-` |
-| Zuweisung | `=`, `+= -= *= /= %=` (nur auf Namen) |
-| Strings | Escapes `\" \\ \n \r \t`, `+`, `.length`, `s[i]` (byteweise) |
-| Kommentare | `#`, `//` |
-| Funktionen | Closures, Rekursion bis Tiefe 1000, Rückgabe = letzter Ausdruck oder `result` |
-| Builtins | `print` (ohne Zeilenumbruch), `import`, `true`, `false`, `null` |
-| Module | `@std` (Type, Math, Str, List, Dict, Fn), `@std_json`, `@std_color` (`Ansi`), `@base` (`println`, `fling_version`, `fling_builddate`, `view_imports`), Dateien, eigene C++/Fling-Teile |
-| Einbettung | C++ (`fling_low_level.hpp`), C (`runCodeC`), Rust (cxx), WASM/npm |
+| CMake-Build bricht wegen `.` statt `->` ab | Behoben: `stdcpp.cpp` verwendet `env->...`. |
+| `loaded` sperrt mehrere VMs | Behoben: Import-Historie liegt pro Environment. |
+| `stdcpp.cpp` wird nicht in CMake gebaut | Nicht zutreffend: CMake enthält `cpp/std/stdcpp.cpp` und `cpp/std/stdmanager.cpp`. |
+| `;` in Blocks ist ein Absturzrisiko | Behoben: `parse_stmt_block()` überspringt Semikolon-Knoten und nimmt keine `nullptr`-Knoten in den AST auf. |
+| `;` in Funktionsblock führt zu null-clone-Absturz | Behoben: Semikolon wird geparst und ohne AST-Knoten übersprungen. |
+| `native_trunc` fehlt für die std | Vorhanden: In `stdcpp.cpp` als natives Builtin registriert und in der eingebetteten std verwendet. |
+| Arrays werden in `print` nicht ausgegeben | Behoben: Die normale Ausgabe zeigt Arrays kompakt als `[1, 2]`. |
+| `o["x"]` liefert einen falschen Key-String | Offen: Liefert weiterhin `null` in der Probe. |
 
-Fehlt: Dezimalliterale, `return`, `break`, `continue`, `for`, `else if`, anonyme Funktionen, Zuweisung an `a[i]`/`o.x`, `push`, Blockkommentare.
+## Kritische und offene Laufzeitfehler
 
-## Kritische Fehler
-
-| # | Fehler | Nachweis / Ursache |
+| Nr. | Befund | Nachweis / Auswirkung |
 |---|---|---|
-| K1 | Build bricht ab | `stdcpp.cpp:140–145`: `.` statt `->`. `stdcpp.cpp:152`: `loaded` ist `static` in `envirments.cpp` |
-| K2 | `;` in `if`/`else`/`while`-Block bricht ab | `if true { print(1); }` → Assertion `stmt != nullptr` (mit `NDEBUG` Absturz). `parse_stmt` liefert für `;` `nullptr`, `parse_stmt_block` übernimmt es |
-| K3 | Solcher Block innerhalb einer Funktion → Segfault | `Program::clone()` dereferenziert `nullptr`. Trifft auch das mitgelieferte `std.fling` |
-| K4 | std-Rundung und Zahlenausgabe falsch | `%` nutzt jetzt `fmod`, die std schneidet aber mit `%` ab. `Math.floor(5/2)` = 2.5, `show(3)` = `000…0003.` |
+| O4 | `&&` und `||` haben keine übliche Rangfolge | Logische Operatoren werden als gleichwertige Kette ausgewertet. |
+| O5 | Arrays sind unter Vergleich nicht reflexiv | `[] == []` und vermutlich gleichartige Arraywerte sind nicht gegenseitig gleich. |
+| O6 | String-Vergleich ist falsch | `"a" < "b"` ergibt `false`; Vergleich verwendet aktuell nicht die String-Reihenfolge. |
+| O7 | Fehler werden teils nur ausgegeben und setzen keinen Fehlerstatus | Undefinierte Namen, konstante Zuweisungen und mehrere Laufzeitsituationen enden mit Exit-Code `0`. |
+| O8 | Objektzugriff per Bracket-Syntax funktioniert nicht | `{x:1}` mit `o["x"]` liefert `null`. |
+| O9 | Zuweisungen in Objekte und Arrays fehlen | `o.x = 2` und `a[0] = 2` sind keine unterstützten linken Seiten. |
+| O10 | `result` hängt vom umgebenden Scope ab | Ein Eltern-`result` kann den Rückgabewert einer Funktion beeinflussen. |
+| O11 | `if`/`else` haben keinen eigenen Scope | Eine Deklaration in `if true { let inner = 1; }` bleibt außerhalb sichtbar. |
 
-Zu K4: Mit abschneidendem `%` in der Testkopie läuft `flingstd/demo.fling` wie erwartet durch (inklusive absichtlicher Panic am Ende). Entweder `trunc` als natives Builtin bereitstellen oder die std anpassen.
+## Weitere Parser- und Sprachgrenzen
 
-## Weitere Laufzeit- und Parserfehler
+- Kein Dezimalliteral: `3.14` ist ein Syntaxfehler.
+- Keine `else if`-Syntax.
+- Keine anonyme Funktionen/Lambda-Syntax.
+- Keine `return`, `break`, `continue` oder `for`.
+- Aufrufsausdrücke können nicht als Member- oder Index-Basis verwendet werden (`f().x`, `f()[0]`).
+- Objektliterale benötigen den in der Sprache unterstützten Syntaxpfad; geklammerte Einzelausdrücke und Mehrschritt-Objektliterale sind teilweise nicht geparst.
+- Unterminierte Strings und unbekannte Einzelzeichen erzeugen uneinheitliche Folge-/Syntaxfehler.
+- Zeilen- und Spaltenangaben sind bei CRLF, Zeichenketten-Umbrüchen oder komplexen Folgefehlern teilweise falsch.
+- Der Parser verwendet weiterhin teure lineare Lösch-/Indexoperationen und kann bei sehr vielen Zeilen deutlich quadratisch werden.
 
-- `5 % 0` ergibt `-nan`, `1/0` ergibt `0`.
-- Undefinierte Variablen und `const`-Zuweisung werden nur auf `cout` gemeldet; Exit-Code bleibt 0. Eine undefinierte Variable erzeugt zwei Meldungen.
-- `o["x"]` liefert `null` (Key ist die Debug-Darstellung).
-- `o.x = 2` und `a[0] = 2` werden abgelehnt, Exit-Code 0.
-- `&&`/`||` haben gleichen Rang und kein Short-Circuit: `1 || 0 && 0` = `false`.
-- `"a" < "b"` = `false`, Arrays sind nie gleich sich selbst.
-- `result` aus einem Eltern-Scope ersetzt `null`-Rückgaben.
-- `if`-Blöcke haben keinen eigenen Scope.
-- `print` kann keine Arrays, zeigt Objekte als `<object>`, Fling-Funktionen als `<unknown>`; große Zahlen als `1.23457e+06`.
-- `else if`, `f().x`, `f()[0]`, `{ a }`, `{"x": 1}`, `3.14` sind Syntaxfehler.
-- `let s = "x";` liefert in REPL/`execute` einen leeren String (Wert nach `move` zurückgegeben).
-- Zeilennummern: CRLF zählt doppelt, Umbrüche in Strings zählen nicht.
-- Unterminierte Strings erzeugen irreführende Folgefehler; einzelnes `&`/`|` wird nur gemeldet und übersprungen.
-- `expect()` gibt Fehler doppelt aus und nennt oft `Unknown` als erwarteten Typ.
-- Ein fehlgeschlagener Import gilt trotzdem als geladen (Code).
+## stdlib und Ausgabe
+
+- Die eingebettete `@std` wird mit dem eingebauten `native_trunc` erfolgreich geladen.
+- `flingstd/test/demo.fling` läuft durch den normalen Standardlib-Bereich mit mathematischen, String-, Listen-, Dict- und Fn-Funktionen.
+- Das Skript endet absichtlich mit `assert(1 == 2, "eins ist nicht zwei")`.
+- Zahlenausgabe kann weiterhin wissenschaftliche Notation und größere Zahlen rundungs- bzw. formatierungsabhängig darstellen.
+- `print` unterstützt Arrays inzwischen. Objekte werden weiterhin als `<object>`/Objekt-Darstellung behandelt, Fling-Funktionen sind nicht als JavaScript- oder Rust-artige Wertform vollständig ausgegeben.
 
 ## Stabilität und Performance
 
-- 200 000 unäre `-` → Segfault (Tiefenschutz nur in `parse_expr`).
-- Parser ist quadratisch (`erase(begin())`): 20 000 Zeilen ≈ 11,7 s.
-- Speicherlecks durch Zyklus Funktion ↔ Environment (schon `fn f(){1} f()`: 2,5 KB).
-- 20 Mio. Schleifendurchläufe dauern über 40 s (neues Environment pro Durchlauf).
-
-## Build, Pakete, Tests
-
-- `std.hpp` ist veraltet: `flingstd/std.fling` nutzt inzwischen `@base`/`println`, `slicer.py` wurde nicht neu ausgeführt.
-- `build.rs` nennt `cpp/stdcpp.cpp` (richtig: `cpp/std/stdcpp.cpp`), `stdmanager.cpp` fehlt (Code).
-- `build.rs` und `wasm/build.mjs` setzen `FLING_PROJECT_VERSION` nicht; `build.mjs` listet die std-Quellen nicht (Code).
-- `test/test.hpp` inkludiert `../src/frontend/…` und kompiliert nicht.
-- `wasm/index.js`: `create(options)` ignoriert `options` (Code).
-- Versionen uneinheitlich: `version` 0.2.0, npm 0.1.2, Cargo 0.1.0.
-- Lizenz widersprüchlich: `LICENSE` ist Apache 2.0, `package.json` sagt MIT; `license.txt` ist nur ein Platzhalter.
-
-## Status der Befunde vom 27. November
-
-| Befund | Status |
+| Bereich | Status |
 |---|---|
-| String-Literale als Operatoren | behoben |
-| `;` nach Ausdrücken | oben-level und in Funktionen behoben, in Blöcken jetzt Absturz (K2) |
-| `_` in Namen, String-Escapes, leerer Quelltext | behoben |
-| Redeklaration nur Ausgabe | behoben (Fehler wird geworfen); andere Fälle offen |
-| Rekursion ohne Grenze, `"abc"[1]` | behoben |
-| REPL ohne EOF-Prüfung, `ffi.cpp`-Aufruf von `evaluate` | behoben |
-| `o["x"]`, Short-Circuit, Vergleiche, `result`, Lecks, O(n²) | offen |
+| Rekursion | Maximale Rekursionstiefe von 1000 wird geprüft; zu tiefe Rekursion endet kontrolliert mit `RuntimeError`. |
+| Funktion/Environment-Zyklen | Speicherlecks sind weiterhin möglich, weil Funktionen ihre Capturing-Environment-Referenz halten können. |
+| Große Schleifen | Neue Environments pro Schleifendurchlauf können Laufzeiten stark erhöhen. |
+| Parser bei 20 000 Zeilen | Quadratische Kosten bleiben ein mögliches Risiko; die Probe-Suite enthält dafür einen Generator. |
+
+## Build- und Paketstatus
+
+- CMake baut die C++-Quellen korrekt einschließlich `stdmanager.cpp`.
+- `build.rs` enthält die C++-Standardlib-Quellen und `stdmanager.cpp` vollständig.
+- `cpp/std/std.hpp` wird weiterhin durch `slicer.py` aus den Fling-std-Quellen generiert; `Makefile` führt die Generierung vor dem Build aus.
+- `build.rs` setzt keine eigene Standardlib-Version, verwendet CMake-/Compiler-Makros stattdessen im Quellpfad.
+- `wasm/build.mjs` fehlt `cpp/std/stdcpp.cpp` und `cpp/std/stdmanager.cpp`; dadurch ist die WebAssembly-Version von stdlib-/Standardumgebungsfunktionen unvollständig.
+- `wasm/build.mjs` setzt außerdem kein `FLING_PROJECT_VERSION` beziehungsweise `FLING_BUILD_DATE`.
+- `wasm/index.js` übernimmt `options` in `Fling.create(options)` nicht an `createFling(options)`.
+- `test/test.hpp` enthält veraltete Includes auf `../src/frontend/...`; die korrekten Pfade liegen unter `cpp/frontend/...`.
+- Die CLI- und Paketversionen sind uneinheitlich: Core `0.2.0`, Cargo `0.1.0`, npm/WASM `0.1.2`, VS-Code-Erweiterung `0.1.0`.
+- Die Lizenzangaben sind uneinheitlich: `LICENSE` ist Apache-2.0, das npm-Paket nennt MIT und `license.txt` enthält nur einen Platzhaltertext.
+
+## Probeergebnisse
+
+Die bereits vorhandenen Proben bestätigten unter anderem:
+
+- `p_semi`, `p_semilet` und gezielte if-/Funktionskörper mit Semikolon laufen.
+- `p_recurse` endet kontrolliert bei Überschreitung der Rekursionstiefe.
+- `p_cmpstr` zeigt weiterhin falsche String-Vergleiche.
+- `p_objkey` liefert `null`.
+- `p_scope` bestätigt, dass `let` innerhalb eines `if` weiterhin im äußeren Scope sichtbar ist.
+- `p_shortcirc` bestätigt, dass die rechte Seite von `&&`/`||` ausgeführt wird.
+- `p_printarr` gibt `[1, 2]` korrekt aus.
+- `p_constassign`, `p_redecl` und `p_undef` geben Fehler aus, lassen den CLI-Prozess aber mit Exit-Code `0` zurücklaufen.
 
 ## Empfohlene Reihenfolge
 
-1. K1 beheben (wenige Zeilen) und einen Build in CI aufnehmen.
-2. K2/K3: `nullptr` in Blöcken nicht übernehmen.
-4. K4: `%`-Semantik festlegen, std anpassen, `slicer.py` im Build ausführen.
-5. Probe-Fälle als Regressionstests ablegen, `build.rs`/`build.mjs` nachziehen.
-6. Danach Fehler als Exceptions, `o["x"]`, Short-Circuit, Parser-Index.
+1. Laufzeitfehler als echte Exceptions mit non-zero Exit-Code behandeln.
+2. `&&`/`||` mit üblicher Rangfolge und echtem Short-Circuit implementieren.
+3. Division/Modulo mit deterministischen Fehlern statt `0`/`-nan` behandeln.
+4. Bracket-Zugriff und Zuweisungen für Arrays/Objekte ergänzen.
+5. Scope- und `result`-Semantik festlegen und dokumentieren.
+6. `o["x"]`, Array-Vergleiche und String-Vergleiche korrigieren.
+7. WASM-Standardlib und Moduloptionen reparieren.
+8. CI-Build, Probe-Suite und ASan/UBSan in einer Umgebung mit verfügbaren Sanitizer-Laufzeiten einrichten.
+9. Versions- und Lizenzmetadaten auf einen gemeinsamen Stand bringen.
