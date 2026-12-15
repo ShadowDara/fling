@@ -36,7 +36,6 @@ Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzei
 
 | Nr. | Befund | Nachweis / Auswirkung |
 |---|---|---|
-| O4 | `&&` und `||` haben keine übliche Rangfolge | Logische Operatoren werden als gleichwertige Kette ausgewertet. |
 | O5 | Arrays sind unter Vergleich nicht reflexiv | `[] == []` und vermutlich gleichartige Arraywerte sind nicht gegenseitig gleich. |
 | O6 | String-Vergleich ist falsch | `"a" < "b"` ergibt `false`; Vergleich verwendet aktuell nicht die String-Reihenfolge. |
 | O7 | Fehler werden teils nur ausgegeben und setzen keinen Fehlerstatus | Undefinierte Namen, konstante Zuweisungen und mehrere Laufzeitsituationen enden mit Exit-Code `0`. |
