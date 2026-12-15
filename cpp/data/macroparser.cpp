@@ -81,6 +81,33 @@ int MacroParser::evaluateIf(const std::string& expr)
 
         size_t start = pos;
 
+        if (s.compare(pos, 2, "0x") == 0 ||
+            s.compare(pos, 2, "0X") == 0)
+        {
+            pos += 2;
+            while (pos < s.size() &&
+                   (std::isdigit(static_cast<unsigned char>(s[pos])) ||
+                    (s[pos] >= 'a' && s[pos] <= 'f') ||
+                    (s[pos] >= 'A' && s[pos] <= 'F')))
+            {
+                ++pos;
+            }
+            return std::stoll(s.substr(start, pos - start), nullptr, 16);
+        }
+
+        if (s.compare(pos, 2, "0b") == 0 ||
+            s.compare(pos, 2, "0B") == 0)
+        {
+            pos += 2;
+            while (pos < s.size() &&
+                   (s[pos] == '0' || s[pos] == '1'))
+            {
+                ++pos;
+            }
+            return std::stoll(s.substr(start + 2, pos - start - 2),
+                              nullptr, 2);
+        }
+
         while (pos < s.size() && std::isdigit((unsigned char)s[pos]))
         {
             pos++;
@@ -91,6 +118,9 @@ int MacroParser::evaluateIf(const std::string& expr)
 
     std::function<long long()> parseLogicalOr;
     std::function<long long()> parseLogicalAnd;
+    std::function<long long()> parseBitOr;
+    std::function<long long()> parseBitXor;
+    std::function<long long()> parseBitAnd;
     std::function<long long()> parseEquality;
     std::function<long long()> parseRelational;
     std::function<long long()> parseShift;
@@ -168,6 +198,11 @@ int MacroParser::evaluateIf(const std::string& expr)
         if (match("!"))
         {
             return !parseUnary();
+        }
+
+        if (match("~"))
+        {
+            return ~parseUnary();
         }
 
         if (match("-"))
@@ -320,13 +355,46 @@ int MacroParser::evaluateIf(const std::string& expr)
         return lhs;
     };
 
-    parseLogicalAnd = [&]() -> long long
+    parseBitAnd = [&]() -> long long
     {
         long long lhs = parseEquality();
 
+        while (match("&"))
+        {
+            lhs &= parseEquality();
+        }
+        return lhs;
+    };
+
+    parseBitXor = [&]() -> long long
+    {
+        long long lhs = parseBitAnd();
+
+        while (match("^"))
+        {
+            lhs ^= parseBitAnd();
+        }
+        return lhs;
+    };
+
+    parseBitOr = [&]() -> long long
+    {
+        long long lhs = parseBitXor();
+
+        while (match("|"))
+        {
+            lhs |= parseBitXor();
+        }
+        return lhs;
+    };
+
+    parseLogicalAnd = [&]() -> long long
+    {
+        long long lhs = parseBitOr();
+
         while (match("&&"))
         {
-            long long rhs = parseEquality();
+            long long rhs = parseBitOr();
             lhs = lhs && rhs;
         }
 
