@@ -2,8 +2,10 @@
 
 all: drun std
 
-std:
+cpp/std/std.hpp: slicer.py flingstd/std.fling flingstd/json.fling flingstd/___intern_runner.fling license.txt
 	python3 slicer.py
+
+std: cpp/std/std.hpp
 
 dbuild: std
 	echo Building Debug

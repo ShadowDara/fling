@@ -13,7 +13,8 @@ fn main() {
         .file("cpp/util.cpp")
         .file("cpp/fling.cpp")
         .file("cpp/rustffi/ffi.cpp")
-        .file("cpp/stdcpp.cpp")
+        .file("cpp/std/stdcpp.cpp")
+        .file("cpp/std/stdmanager.cpp")
         .file("cpp/frontend/lexer.cpp")
         .file("cpp/frontend/parser.cpp")
         .file("cpp/frontend/ast.cpp")
@@ -46,4 +47,12 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/runtime/eval/statements.hpp");
     println!("cargo:rerun-if-changed=cpp/runtime/eval/expressions.cpp");
     println!("cargo:rerun-if-changed=cpp/runtime/eval/expressions.hpp");
+    println!("cargo:rerun-if-changed=cpp/std/stdcpp.cpp");
+    println!("cargo:rerun-if-changed=cpp/std/stdcpp.hpp");
+    println!("cargo:rerun-if-changed=cpp/std/stdmanager.cpp");
+    println!("cargo:rerun-if-changed=cpp/std/stdmanager.hpp");
+    println!("cargo:rerun-if-changed=cpp/std/std.hpp");
+    println!("cargo:rerun-if-changed=flingstd/std.fling");
+    println!("cargo:rerun-if-changed=flingstd/json.fling");
+    println!("cargo:rerun-if-changed=flingstd/___intern_runner.fling");
 }

@@ -1,6 +1,7 @@
 // intern runner lib for fling
 
 // imports
+import("@base")
 import("@std_plain")
 import("@std_file")
 
@@ -11,5 +12,6 @@ let loaded = Plain.parse(text);
 // process data
 if loaded.ok {
     print("Name:", Plain.get(loaded.text, "name"))
-    println()
+    println("")
 }
+

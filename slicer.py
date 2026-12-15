@@ -26,9 +26,7 @@ def format_string(name: str, filename: str) -> str:
 
 def main():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-
-    with OUTPUT.open("w", encoding="utf-8", newline="\n") as file:
-        file.write("""#pragma once
+    content = """#pragma once
 
 // Generated file - do not edit manually.
 
@@ -36,12 +34,16 @@ def main():
 #define FLING_STD_JSON flingstdjson
 #define FLING_LICENSE_TEXT flinglicensetext
 
-""")
+"""
+    content += format_string("flingstd", "flingstd/std.fling")
+    content += format_string("flingstdjson", "flingstd/json.fling")
+    content += format_string("flinglicensetext", "license.txt")
+    content += format_string("___intern_runner", "flingstd/___intern_runner.fling")
 
-        file.write(format_string("flingstd", "flingstd/std.fling"))
-        file.write(format_string("flingstdjson", "flingstd/json.fling"))
-        file.write(format_string("flinglicensetext", "license.txt"))
-        file.write(format_string("___intern_runner", "flingstd/___intern_runner.fling"))
+    if OUTPUT.exists() and OUTPUT.read_text(encoding="utf-8") == content:
+        return
+
+    OUTPUT.write_text(content, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
