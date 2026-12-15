@@ -229,6 +229,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // native dynamic-library module
+                    else if (path == "@std_dll")
+                    {
+                        env->loaded.insert(path);
+                        load_std_dll(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // fling toml lib
                     else if (path == "@std_toml")
                     {

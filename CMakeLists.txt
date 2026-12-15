@@ -41,6 +41,7 @@ set(FLING_SOURCES
     cpp/runtime/envirments.cpp
     cpp/runtime/eval/statements.cpp
     cpp/runtime/eval/expressions.cpp
+    cpp/runtime/cxxstd/dllloader.cpp
     cpp/std/stdcpp.cpp
     cpp/std/stdmanager.cpp
 
@@ -69,6 +70,10 @@ target_compile_definitions(fling PUBLIC
 target_include_directories(fling PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp
 )
+
+if(NOT WIN32)
+    target_link_libraries(fling PUBLIC ${CMAKE_DL_LIBS})
+endif()
 
 set_target_properties(fling PROPERTIES
     CXX_STANDARD 20

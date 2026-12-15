@@ -8,7 +8,7 @@ Der **CMake-Debug-Build funktioniert** mit dem aktuellen GCC-Toolchain-Stand. De
 
 Die Korrektur für `;` in `if`/`else`/`while`-Blöcken ist ebenfalls wirksam: Sowohl ein Semikolon in einem Block als auch in einem Funktionsblock führt nicht mehr zum Absturz.
 
-Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzeitfehler, Short-Circuit-Auswertung, Objektzugriff, Parsergrenzen und Speicher-/Performance-Verhalten. Mehrere ältere Befunde sind inzwischen bestätigt behoben oder teilweise widerlegt.
+Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzeitfehler, Objektzugriff, Parserprioritäten, Parsergrenzen und Speicher-/Performance-Verhalten. Mehrere ältere Befunde sind inzwischen bestätigt behoben oder teilweise widerlegt.
 
 ## Verifikation
 
@@ -31,6 +31,8 @@ Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzei
 | `native_trunc` fehlt für die std | Vorhanden: In `stdcpp.cpp` als natives Builtin registriert und in der eingebetteten std verwendet. |
 | Arrays werden in `print` nicht ausgegeben | Behoben: Die normale Ausgabe zeigt Arrays kompakt als `[1, 2]`. |
 | `o["x"]` liefert einen falschen Key-String | Offen: Liefert weiterhin `null` in der Probe. |
+| Short-Circuit fehlt | Behoben: `&&` wertet die rechte Seite nur bei true-Links aus; `||` nur bei false-Links. |
+| Kein DLL-Standardmodul | Behoben: `import("@std_dll")` stellt `Dll.open`, `Dll.close`, `Dll.hasSymbol` und `Dll.call` bereit. |
 
 ## Kritische und offene Laufzeitfehler
 
@@ -59,6 +61,8 @@ Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzei
 ## stdlib und Ausgabe
 
 - Die eingebettete `@std` wird mit dem eingebauten `native_trunc` erfolgreich geladen.
+- `import("@std_dll")` stellt `Dll.open`, `Dll.close`, `Dll.hasSymbol` und `Dll.call` bereit.
+- `Dll.call` ruft ein geladenes Symbol mit der C-Signatur `void ()` auf. `Dll.open` gibt `0` zurück, wenn die Bibliothek nicht geladen werden kann.
 - `flingstd/test/demo.fling` läuft durch den normalen Standardlib-Bereich mit mathematischen, String-, Listen-, Dict- und Fn-Funktionen.
 - Das Skript endet absichtlich mit `assert(1 == 2, "eins ist nicht zwei")`.
 - Zahlenausgabe kann weiterhin wissenschaftliche Notation und größere Zahlen rundungs- bzw. formatierungsabhängig darstellen.
@@ -76,6 +80,7 @@ Die größte verbleibende Architektur-/Semantikgruppe betrifft weiterhin Laufzei
 ## Build- und Paketstatus
 
 - CMake baut die C++-Quellen korrekt einschließlich `stdmanager.cpp`.
+- CMake baut auch `cpp/runtime/cxxstd/dllloader.cpp` und verbindet auf Unix-Systemen `${CMAKE_DL_LIBS}`.
 - `build.rs` enthält die C++-Standardlib-Quellen und `stdmanager.cpp` vollständig.
 - `cpp/std/std.hpp` wird weiterhin durch `slicer.py` aus den Fling-std-Quellen generiert; `Makefile` führt die Generierung vor dem Build aus.
 - `build.rs` setzt keine eigene Standardlib-Version, verwendet CMake-/Compiler-Makros stattdessen im Quellpfad.
@@ -95,14 +100,15 @@ Die bereits vorhandenen Proben bestätigten unter anderem:
 - `p_cmpstr` zeigt weiterhin falsche String-Vergleiche.
 - `p_objkey` liefert `null`.
 - `p_scope` bestätigt, dass `let` innerhalb eines `if` weiterhin im äußeren Scope sichtbar ist.
-- `p_shortcirc` bestätigt, dass die rechte Seite von `&&`/`||` ausgeführt wird.
+- `p_shortcirc` bestätigt die korrigierte Short-Circuit-Auswertung von `&&`/`||`.
+- Das DLL-Probeprogramm lädt eine `.so`, prüft ein Symbol, ruft `void ()` auf und schließt die Bibliothek.
 - `p_printarr` gibt `[1, 2]` korrekt aus.
 - `p_constassign`, `p_redecl` und `p_undef` geben Fehler aus, lassen den CLI-Prozess aber mit Exit-Code `0` zurücklaufen.
 
 ## Empfohlene Reihenfolge
 
 1. Laufzeitfehler als echte Exceptions mit non-zero Exit-Code behandeln.
-2. `&&`/`||` mit üblicher Rangfolge und echtem Short-Circuit implementieren.
+2. `&&`/`||` mit üblicher Rangfolge implementieren.
 3. Division/Modulo mit deterministischen Fehlern statt `0`/`-nan` behandeln.
 4. Bracket-Zugriff und Zuweisungen für Arrays/Objekte ergänzen.
 5. Scope- und `result`-Semantik festlegen und dokumentieren.

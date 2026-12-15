@@ -24,3 +24,6 @@ void load_std_plain(std::shared_ptr<fling::runtime::envirment::Environment> env)
 
 // Native process-argument module exposed by import("@std_arg").
 void load_std_arg(std::shared_ptr<fling::runtime::envirment::Environment> env);
+
+// Native dynamic-library module exposed by import("@std_dll").
+void load_std_dll(std::shared_ptr<fling::runtime::envirment::Environment> env);
