@@ -562,16 +562,36 @@ MacroParser::substituteParams(const std::string &body,
 
     std::string out;
 
-    for (auto &t : tokens)
+    for (size_t tokenIndex = 0; tokenIndex < tokens.size(); ++tokenIndex)
     {
+        auto &t = tokens[tokenIndex];
+
         if (t.kind == SubstTokKind::Ident)
         {
             int pi = findParamIndex(t.text);
 
             if (pi >= 0)
+            {
                 out += expandedValues[pi];
+
+                if (tokenIndex + 1 < tokens.size())
+                {
+                    const SubstTok &next = tokens[tokenIndex + 1];
+                    if (next.kind == SubstTokKind::Text &&
+                        !next.text.empty() &&
+                        next.text.front() == '-' &&
+                        (out.empty() ||
+                         !std::isspace(
+                             static_cast<unsigned char>(out.back()))))
+                    {
+                        out += ' ';
+                    }
+                }
+            }
             else
+            {
                 out += t.text;
+            }
         }
         else
         {
