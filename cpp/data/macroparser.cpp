@@ -324,14 +324,13 @@ std::string MacroParser::stringizeArg(const std::string &raw)
         }
     }
 
-    // '"' und '\' müssen im Ergebnis escaped werden, damit z.B. ein
-    // Argument wie "abc" (inkl. Anführungszeichen) sauber innerhalb der
-    // äußeren Quotes landet.
+    // Anführungszeichen müssen innerhalb der erzeugten Stringliteral-
+    // Darstellung escaped werden. Backslashes bleiben unverändert.
     std::string escaped;
 
     for (char c : collapsed)
     {
-        if (c == '"' || c == '\\')
+        if (c == '"')
             escaped += '\\';
 
         escaped += c;
