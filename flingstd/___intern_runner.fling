@@ -1,10 +1,12 @@
 // intern runner lib for fling
+// file which make everythin in fling
 
 // imports
 import("@base")
 import("@std_plain")
 import("@std_file")
 import("@std_color")
+import("@std_arg")
 
 // load project file
 let text = File.read("./fling.plain");
@@ -13,7 +15,7 @@ let loaded = Plain.parse(text);
 // process data
 if loaded.ok {
     // start message
-    print(Ansi.green + "Starting project " + Plain.get(loaded.text, "name") + Ansi.reset + "\n")
+    print(Ansi.green + "Starting project " + Plain.get(loaded.text, "name") + " licensed under " + Plain.get(loaded.text, "license") + Ansi.reset + "\n")
 }
 
 import("main.fling")

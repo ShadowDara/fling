@@ -1,0 +1,1371 @@
+// ===================================================================
+//  flingstd/toml.fling  -  TOML-Parser fuer die Fling-Standardbibliothek
+// ===================================================================
+//
+//  Laden (der Parser nutzt Str, List, Dict und Type aus der std):
+//      import("@std")
+//      import("@std_toml")            // eingebettet
+//      oder: import("flingstd/toml.fling")
+//
+//  Danach steht das Modul  Toml  zur Verfuegung (keine Ausgabe beim Laden).
+//  Unterstuetzt wird TOML v1.0.0.
+//
+// -------------------------------------------------------------------
+//  Toml.parse(text)             liest TOML aus einem Fling-String
+//  Toml.parseWith(text, opts)   wie parse; opts = { chr: fn } (siehe unten)
+//
+//  Beide liefern ein Objekt:
+//    ok         true/false
+//    value      das Wurzel-Dict (null bei Fehler)
+//    error      Fehlertext ("" wenn ok)
+//    errPos     Zeichenposition des Fehlers (0-basiert)
+//    errLine    Zeile des Fehlers (1-basiert)
+//    errCol     Spalte des Fehlers (1-basiert)
+//    values     Anzahl geparster Werte
+//    undecoded  Anzahl \u-Escapes, die nicht dekodiert werden konnten
+//    lossy      Anzahl Ganzzahlen > 2^24 (Fling rechnet mit float32!)
+//
+//  Abbildung TOML -> Fling:
+//    Tabelle / Inline-Tabelle   Dict   (Dict.get(d, "key"), Reihenfolge bleibt)
+//    Array / Array of tables    List   (verkettete Liste, [] ist null)
+//    String                     String
+//    Integer / Float            Zahl   (inf und nan sind echte inf/nan-Werte)
+//    Boolean                    true / false
+//    Datum / Uhrzeit            Objekt { isDatetime: true, kind, text, year,
+//                               month, day, hour, minute, second, fraction,
+//                               offset }   nicht vorhandene Felder sind null
+//                               kind: "offset-datetime", "local-datetime",
+//                               "local-date" oder "local-time"
+//
+//  Zugriff:
+//    Toml.get(doc, "server.port")        Wert oder null
+//    Toml.getOr(doc, "server.port", 80)  Wert oder Ersatzwert
+//    Toml.has(doc, "server.port")        gibt es den Schluessel?
+//    (statt "a.b" geht auch eine List von Schluesseln: List.of(["a", "b.c"]))
+//    Toml.isDatetime(x)                  ist x ein Datum/Uhrzeit-Objekt?
+//    Toml.toText(value)                  kompakte Ausgabe, z.B.
+//                                        {'a':1,'b':['x','y']}
+//
+//  Grenzen (bedingt durch Fling, nicht durch TOML):
+//  - Zahlen sind float32: Ganzzahlen ueber 16777216 verlieren Stellen
+//    (siehe lossy), Floats haben ca. 7 Dezimalstellen.
+//  - Strings sind Byte-Strings. Der Lexer kennt kein \u und es gibt kein
+//    chr() fuer Codes ausserhalb 32..126.  \uXXXX / \UXXXXXXXX (und \b, \f)
+//    werden deshalb nur fuer druckbares ASCII (und \t \n \r) dekodiert.
+//    Alles andere bleibt als Originaltext (z.B. Backslash + u00e9) im String stehen
+//    und wird in undecoded gezaehlt.  Wer eine passende Funktion hat,
+//    uebergibt sie als  opts.chr  (Code -> String) an Toml.parseWith.
+//  - Rohe Nicht-ASCII-Bytes (UTF-8) in Strings und Kommentaren werden
+//    unveraendert durchgereicht, aber nicht auf Gueltigkeit geprueft;
+//    unerlaubte Steuerzeichen werden nicht erkannt.
+//  - Geschwindigkeit: Der Interpreter kopiert Objekte bei jedem Lesen
+//    komplett, deshalb waechst die Laufzeit mit der Zahl der Eintraege
+//    EINER Tabelle ueberlinear (ca. 0.6 s bei 100, 1.6 s bei 200 und
+//    12 s bei 600 Schluesseln in einer Tabelle).  Viele kleine Tabellen
+//    sind deutlich guenstiger.  Fuer uebliche Konfigurationsdateien reicht das.
+
+import("@std")
+
+fn flingTomlModule() {
+    let result = null;
+
+    const TAB = Str.TAB;
+    const NL = Str.NL;
+    const CR = "\r";
+    const DIGITS = "0123456789";
+    const HEXLOW = "0123456789abcdef";
+    const HEXUP = "ABCDEF";
+    const BARE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+    const ESCAPES = "ntr\"\\bfuU";
+
+    // inf und nan gibt es nicht als Literal: durch Ueberlauf erzeugen
+    const BIG = 1000000000;
+    const INF = BIG * BIG * BIG * BIG * BIG * BIG * BIG * BIG * BIG;
+    const NAN = INF - INF;
+
+    // ---------------------------------------------------------------
+    //  kleine Helfer
+    // ---------------------------------------------------------------
+    fn idx(s, c) {
+        let i = 0;
+        let p = 0 - 1;
+        while (i < s.length) && (p < 0) {
+            if s[i] == c { p = i }
+            i += 1
+        }
+        p
+    }
+
+    fn isDigit(c) { idx(DIGITS, c) >= 0 }
+    fn isBareChar(c) { idx(BARE, c) >= 0 }
+
+    // Wert einer Hex-Ziffer oder -1
+    fn digitVal(c) {
+        let v = idx(HEXLOW, c);
+        let u = idx(HEXUP, c);
+        if u >= 0 { v = u + 10 }
+        v
+    }
+
+    fn pow10(n) {
+        let p = 1;
+        let k = 0;
+        while k < n {
+            p = p * 10
+            k += 1
+        }
+        p
+    }
+
+    fn isDatetime(x) { (x != null) && (x.isDatetime == true) }
+
+    // ---------------------------------------------------------------
+    //  interne Knoten (waehrend des Parsens)
+    //    Tabelle: { isTable, st, items, keys }
+    //             st    = explicit | implicit | dotted | inline
+    //             items = Liste { k, v }, neueste zuerst
+    //             keys  = Schluesselindex als String (siehe addEntry)
+    //    Array:   { isArr, aot, items }   aot = Array of tables
+    //  Skalare bleiben, wie sie sind.
+    //
+    //  Warum der Index?  Der Interpreter kopiert Objekte beim Lesen komplett
+    //  (Tiefenkopie).  Eine Liste nach einem Schluessel zu durchsuchen kostet
+    //  deshalb jedes Mal O(n^2); ein String wird nur per memcpy kopiert.
+    // ---------------------------------------------------------------
+    fn mkTable(st, items, keys) { { isTable: true, st: st, items: items, keys: keys } }
+    fn emptyTable(st) { mkTable(st, null, NL) }
+    fn mkArr(aot, items) { { isArr: true, aot: aot, items: items } }
+    fn isAot(n) { (n.isArr == true) && (n.aot == true) }
+
+    fn findEntry(items, key) {
+        let l = items;
+        let found = null;
+        while (l != null) && (found == null) {
+            if l.head.k == key { found = l.head }
+            l = l.tail
+        }
+        found
+    }
+
+    // Schluessel so kodieren, dass er keinen Zeilenumbruch mehr enthaelt
+    fn encKey(key) {
+        let out = "";
+        let i = 0;
+        while i < key.length {
+            let c = key[i];
+            if c == "\\" {
+                out = out + "\\\\"
+            } else {
+                if c == NL { out = out + "\\n" } else { out = out + c }
+            }
+            i += 1
+        }
+        out
+    }
+
+    // gibt es im Index (NL k1 NL k2 NL ...) den Eintrag pat = NL k NL ?
+    fn indexHas(index, pat) {
+        let found = false;
+        let last = index.length - pat.length;
+        let i = 0;
+        while (i <= last) && !found {
+            if index[i] == NL {
+                let k = 1;
+                let same = true;
+                while same && (k < pat.length) {
+                    if index[i + k] != pat[k] { same = false }
+                    k += 1
+                }
+                if same { found = true }
+            }
+            i += 1
+        }
+        found
+    }
+
+    fn hasKey(node, key) { indexHas(node.keys, NL + encKey(key) + NL) }
+
+    // neuer Eintrag (der neueste steht vorn)
+    fn addEntry(node, key, v) {
+        mkTable(node.st, List.cons({ k: key, v: v }, node.items), node.keys + encKey(key) + NL)
+    }
+
+    // Wert eines Eintrags ersetzen (Schluessel und Reihenfolge bleiben)
+    fn setEntry(node, key, v) { mkTable(node.st, replaceIn(node.items, key, v), node.keys) }
+
+    // Eintrag ersetzen, Reihenfolge bleibt erhalten
+    fn replaceIn(l, key, v) {
+        let r = null;
+        if l != null {
+            if l.head.k == key {
+                r = List.cons({ k: key, v: v }, l.tail)
+            } else {
+                r = List.cons(l.head, replaceIn(l.tail, key, v))
+            }
+        }
+        r
+    }
+
+    // Pfad (Liste von Schluesseln, aeltester zuerst) -> Knoten;
+    // ein Array of tables zaehlt als sein letztes Element
+    fn getAt(node, path) {
+        let r = node;
+        if path != null {
+            let entry = findEntry(node.items, path.head);
+            let child = entry.v;
+            if isAot(child) { child = child.items.head }
+            r = getAt(child, path.tail)
+        }
+        r
+    }
+
+    // ersetzt den Knoten am Pfad (Gegenstueck zu getAt)
+    fn putAt(node, path, newNode) {
+        let r = newNode;
+        if path != null {
+            let entry = findEntry(node.items, path.head);
+            let child = entry.v;
+            let rebuilt = null;
+            if isAot(child) {
+                rebuilt = mkArr(true, List.cons(putAt(child.items.head, path.tail, newNode), child.items.tail))
+            } else {
+                rebuilt = putAt(child, path.tail, newNode)
+            }
+            r = setEntry(node, path.head, rebuilt)
+        }
+        r
+    }
+
+    // ---------------------------------------------------------------
+    //  Ausgabe: fertige Werte (Dict/List) in Text
+    // ---------------------------------------------------------------
+    fn mkDict(items) { { isDict: true, items: items } }
+
+    fn finalize(n) {
+        let r = n;
+        if n != null {
+            if n.isTable == true {
+                r = mkDict(List.map(List.reverse(n.items), finEntry))
+            } else {
+                if n.isArr == true {
+                    r = List.map(List.reverse(n.items), finalize)
+                }
+            }
+        }
+        r
+    }
+    fn finEntry(e) { { key: e.k, val: finalize(e.v) } }
+
+    // Ziffern des ganzzahligen Teils von v (v >= 0) und der Rest
+    fn intDigits(v0) {
+        let v = v0;
+        let out = "";
+        let p = 1;
+        while p * 10 <= v {
+            p = p * 10
+        }
+        while p >= 1 {
+            let d = 0;
+            while v >= p {
+                v = v - p
+                d += 1
+            }
+            out = out + DIGITS[d]
+            p = p / 10
+        }
+        { digits: out, rest: v }
+    }
+
+    // Zahl -> Text, bis zu 7 gueltige Stellen (float32)
+    fn numText(x) {
+        let out = "";
+        if x != x {
+            out = "nan"
+        } else {
+            if x == INF {
+                out = "inf"
+            } else {
+                if x == 0 - INF {
+                    out = "-inf"
+                } else {
+                    if x < 0 {
+                        out = "-" + numText(0 - x)
+                    } else {
+                        if x == 0 {
+                            out = "0"
+                        } else {
+                            out = numPositive(x)
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn numPositive(x) {
+        let out = "";
+        let whole = intDigits(x);
+        if (x <= 16777216) && (whole.rest == 0) {
+            out = whole.digits
+        } else {
+            let e = 0;
+            let m = x;
+            while m >= 10 {
+                m = m / 10
+                e += 1
+            }
+            while m < 1 {
+                m = m * 10
+                e -= 1
+            }
+            let scaled = intDigits(m * 1000000 + 1 / 2);
+            let d = scaled.digits;
+            if d.length > 7 {
+                d = "1000000"
+                e += 1
+            }
+            while (d.length > 1) && (d[d.length - 1] == "0") {
+                d = Str.slice(d, 0, d.length - 1)
+            }
+            let n = d.length;
+            if (e >= 0) && (e <= 8) {
+                if n <= e + 1 {
+                    out = d + Str.repeat("0", e + 1 - n)
+                } else {
+                    out = Str.slice(d, 0, e + 1) + "." + Str.slice(d, e + 1, n)
+                }
+            } else {
+                if (e < 0) && (e >= 0 - 5) {
+                    out = "0." + Str.repeat("0", 0 - e - 1) + d
+                } else {
+                    let sign = "+";
+                    if e < 0 { sign = "-" }
+                    let ae = e;
+                    if e < 0 { ae = 0 - e }
+                    let mant = Str.slice(d, 0, 1);
+                    if n > 1 { mant = mant + "." + Str.slice(d, 1, n) }
+                    let expDigits = intDigits(ae);
+                    out = mant + "e" + sign + expDigits.digits
+                }
+            }
+        }
+        out
+    }
+
+    fn toText(x) {
+        let t = Type.of(x);
+        let out = "";
+        if t == "null" { out = "[]" }
+        if t == "bool" { if x { out = "true" } else { out = "false" } }
+        if t == "number" { out = numText(x) }
+        if t == "string" { out = "'" + x + "'" }
+        if t == "list" { out = "[" + List.join(List.map(x, toText), ",") + "]" }
+        if t == "dict" { out = "{" + List.join(List.map(x.items, pairText), ",") + "}" }
+        if t == "object" {
+            // Type.of haelt nan fuer ein Objekt; (nan - nan) != (nan - nan)
+            if isDatetime(x) {
+                out = x.text
+            } else {
+                if (x - x) != (x - x) { out = "nan" } else { out = "<object>" }
+            }
+        }
+        out
+    }
+    fn pairText(p) { "'" + p.key + "':" + toText(p.val) }
+
+    // ---------------------------------------------------------------
+    //  Zugriff
+    // ---------------------------------------------------------------
+    fn keysOf(p) {
+        let r = p;
+        if Type.isStr(p) { r = Str.split(p, ".") }
+        r
+    }
+
+    // { found, value }
+    fn lookup(doc, path) {
+        let node = doc;
+        let found = true;
+        let p = keysOf(path);
+        while (p != null) && found {
+            if Type.isDict(node) {
+                if Dict.has(node, p.head) {
+                    node = Dict.get(node, p.head)
+                    p = p.tail
+                } else {
+                    found = false
+                }
+            } else {
+                found = false
+            }
+        }
+        if !found { node = null }
+        { found: found, value: node }
+    }
+
+    fn get(doc, path) {
+        let r = lookup(doc, path);
+        r.value
+    }
+    fn has(doc, path) {
+        let r = lookup(doc, path);
+        r.found
+    }
+    fn getOr(doc, path, fallback) {
+        let r = lookup(doc, path);
+        if r.found { r.value } else { fallback }
+    }
+
+    // ---------------------------------------------------------------
+    //  der Parser
+    // ---------------------------------------------------------------
+    fn parseWith(text, opts) {
+        const len = text.length;
+        let pos = 0;
+        let failed = false;
+        let errMsg = "";
+        let errPos = 0;
+        let stmtStart = 0;
+        let nValues = 0;
+        let undecoded = 0;
+        let lossy = 0;
+        let hook = null;
+        if opts != null { hook = opts.chr }
+
+        fn fail(msg) {
+            if !failed {
+                failed = true
+                errMsg = msg
+                errPos = pos
+            }
+        }
+        // Fehler, der zur ganzen Anweisung gehoert (Position: Zeilenanfang)
+        fn failStmt(msg) {
+            if !failed {
+                failed = true
+                errMsg = msg
+                errPos = stmtStart
+            }
+        }
+
+        fn at(i) {
+            let c = "";
+            if (i >= 0) && (i < len) { c = text[i] }
+            c
+        }
+        fn cur() { at(pos) }
+
+        fn looking(s) {
+            let ok = pos + s.length <= len;
+            let k = 0;
+            while ok && (k < s.length) {
+                if text[pos + k] != s[k] { ok = false }
+                k += 1
+            }
+            ok
+        }
+
+        fn skipWs() {
+            let c = cur();
+            while (c == " ") || (c == TAB) {
+                pos += 1
+                c = cur()
+            }
+        }
+
+        fn skipComment() {
+            let c = cur();
+            while (c != "") && (c != NL) {
+                if c == CR {
+                    if at(pos + 1) != NL { fail("bare carriage return in comment") }
+                }
+                pos += 1
+                c = cur()
+            }
+        }
+
+        // Leerzeichen, Zeilenumbrueche und Kommentare (in Arrays)
+        fn skipFiller() {
+            let going = true;
+            while going && !failed {
+                let c = cur();
+                if (c == " ") || (c == TAB) || (c == NL) {
+                    pos += 1
+                } else {
+                    if c == CR {
+                        if at(pos + 1) == NL {
+                            pos += 1
+                        } else {
+                            fail("bare carriage return")
+                            going = false
+                        }
+                    } else {
+                        if c == "#" { skipComment() } else { going = false }
+                    }
+                }
+            }
+        }
+
+        // Rest der Zeile: nur Leerraum und Kommentar, dann Zeilenende
+        fn endOfLine() {
+            skipWs()
+            if cur() == "#" { skipComment() }
+            let c = cur();
+            if c == NL {
+                pos += 1
+            } else {
+                if c == CR {
+                    if at(pos + 1) == NL { pos += 2 } else { fail("bare carriage return") }
+                } else {
+                    if c != "" { fail("expected end of line") }
+                }
+            }
+            true
+        }
+
+        // ---------- Strings ----------
+        fn hexRun(n) {
+            let v = 0;
+            let k = 0;
+            let ok = true;
+            while ok && (k < n) {
+                let d = digitVal(at(pos + k));
+                if d < 0 { ok = false } else { v = v * 16 + d }
+                k += 1
+            }
+            let outv = 0 - 1;
+            if ok {
+                pos += n
+                outv = v
+            }
+            outv
+        }
+
+        // Zeichen fuer Code cp; raw = Originaltext des Escapes
+        fn cpChar(cp, raw) {
+            let out = raw;
+            if (cp >= 32) && (cp <= 126) {
+                out = Str.chr(cp)
+            } else {
+                if cp == 9 {
+                    out = TAB
+                } else {
+                    if cp == 10 {
+                        out = NL
+                    } else {
+                        if cp == 13 {
+                            out = CR
+                        } else {
+                            if hook != null { out = hook(cp) } else { undecoded += 1 }
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // pos steht hinter dem Backslash
+        fn escapeAt() {
+            let start = pos - 1;
+            let k = idx(ESCAPES, cur());
+            let out = "";
+            pos += 1
+            if k < 0 { fail("invalid escape sequence") }
+            if k == 0 { out = NL }
+            if k == 1 { out = TAB }
+            if k == 2 { out = CR }
+            if k == 3 { out = "\"" }
+            if k == 4 { out = "\\" }
+            if (k == 5) || (k == 6) {
+                let ctl = 8;
+                if k == 6 { ctl = 12 }
+                out = cpChar(ctl, Str.slice(text, start, pos))
+            }
+            if k >= 7 {
+                let digits = 4;
+                if k == 8 { digits = 8 }
+                let cp = hexRun(digits);
+                if cp < 0 {
+                    fail("invalid unicode escape")
+                } else {
+                    if (cp > 1114111) || ((cp >= 55296) && (cp <= 57343)) {
+                        fail("invalid unicode scalar value")
+                    } else {
+                        out = cpChar(cp, Str.slice(text, start, pos))
+                    }
+                }
+            }
+            out
+        }
+
+        fn parseBasic() {
+            pos += 1
+            let out = "";
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated string")
+                } else {
+                    if c == "\"" {
+                        pos += 1
+                        closed = true
+                    } else {
+                        if c == "\\" {
+                            pos += 1
+                            out += escapeAt()
+                        } else {
+                            if (c == NL) || (c == CR) {
+                                fail("newline in single-line string")
+                            } else {
+                                out += c
+                                pos += 1
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        fn parseLiteral() {
+            pos += 1
+            let out = "";
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated string")
+                } else {
+                    if c == "'" {
+                        pos += 1
+                        closed = true
+                    } else {
+                        if (c == NL) || (c == CR) {
+                            fail("newline in single-line string")
+                        } else {
+                            out += c
+                            pos += 1
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // erster Zeilenumbruch direkt hinter den oeffnenden Quotes entfaellt
+        fn skipFirstNewline() {
+            if cur() == NL {
+                pos += 1
+            } else {
+                if (cur() == CR) && (at(pos + 1) == NL) { pos += 2 }
+            }
+        }
+
+        // Quote-Lauf am Ende eines mehrzeiligen Strings: 3 schliessen,
+        // bis zu 2 weitere gehoeren noch zum Inhalt
+        fn multiQuotes(q) {
+            let n = 0;
+            while at(pos + n) == q { n += 1 }
+            let extra = "";
+            if n >= 3 {
+                if n > 5 {
+                    fail("too many quotes in multi-line string")
+                } else {
+                    extra = Str.repeat(q, n - 3)
+                }
+            } else {
+                extra = Str.repeat(q, n)
+            }
+            pos += n
+            { closes: n >= 3, text: extra }
+        }
+
+        fn parseMultiBasic() {
+            pos += 3
+            skipFirstNewline()
+            let out = "";
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated multi-line string")
+                } else {
+                    if c == "\"" {
+                        let run = multiQuotes("\"");
+                        out += run.text
+                        closed = run.closes
+                    } else {
+                        if c == "\\" {
+                            let j = pos + 1;
+                            while (at(j) == " ") || (at(j) == TAB) { j += 1 }
+                            let cj = at(j);
+                            if (cj == NL) || ((cj == CR) && (at(j + 1) == NL)) {
+                                // "zeilenende-Backslash": Leerraum bis zum
+                                // naechsten sichtbaren Zeichen entfernen
+                                pos = j
+                                let skipping = true;
+                                while skipping {
+                                    let w = cur();
+                                    if (w == " ") || (w == TAB) || (w == NL) || (w == CR) {
+                                        pos += 1
+                                    } else {
+                                        skipping = false
+                                    }
+                                }
+                            } else {
+                                pos += 1
+                                out += escapeAt()
+                            }
+                        } else {
+                            if c == CR {
+                                if at(pos + 1) == NL {
+                                    out += NL
+                                    pos += 2
+                                } else {
+                                    fail("bare carriage return in string")
+                                }
+                            } else {
+                                out += c
+                                pos += 1
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        fn parseMultiLiteral() {
+            pos += 3
+            skipFirstNewline()
+            let out = "";
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated multi-line string")
+                } else {
+                    if c == "'" {
+                        let run = multiQuotes("'");
+                        out += run.text
+                        closed = run.closes
+                    } else {
+                        if c == CR {
+                            if at(pos + 1) == NL {
+                                out += NL
+                                pos += 2
+                            } else {
+                                fail("bare carriage return in string")
+                            }
+                        } else {
+                            out += c
+                            pos += 1
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // ---------- Schluessel ----------
+        // Liste der Schluesselteile (aeltester zuerst), null bei Fehler
+        fn parseKeyPath() {
+            let parts = null;
+            let going = true;
+            while going && !failed {
+                skipWs()
+                let c = cur();
+                let part = "";
+                if c == "\"" {
+                    part = parseBasic()
+                } else {
+                    if c == "'" {
+                        part = parseLiteral()
+                    } else {
+                        let start = pos;
+                        while isBareChar(cur()) { pos += 1 }
+                        if pos == start {
+                            fail("expected key")
+                        } else {
+                            part = Str.slice(text, start, pos)
+                        }
+                    }
+                }
+                if !failed {
+                    parts = List.cons(part, parts)
+                    skipWs()
+                    if cur() == "." { pos += 1 } else { going = false }
+                }
+            }
+            List.reverse(parts)
+        }
+
+        // ---------- Zahlen und Datum ----------
+        // Ziffernfolge ab start (mit _ zwischen Ziffern)
+        fn runDigits(t, start, base) {
+            let j = start;
+            let v = 0;
+            let n = 0;
+            let ok = true;
+            let going = true;
+            let inexact = false;
+            while going && (j < t.length) {
+                let c = t[j];
+                let d = digitVal(c);
+                if (d >= 0) && (d < base) {
+                    let nv = v * base + d;
+                    if (nv - d) / base != v { inexact = true }
+                    v = nv
+                    n += 1
+                    j += 1
+                } else {
+                    if c == "_" {
+                        let dn = digitVal(t[j + 1]);
+                        if (n > 0) && (t[j - 1] != "_") && (dn >= 0) && (dn < base) {
+                            j += 1
+                        } else {
+                            ok = false
+                            going = false
+                        }
+                    } else {
+                        going = false
+                    }
+                }
+            }
+            { end: j, val: v, n: n, ok: ok, inexact: inexact }
+        }
+
+        fn parseNumber(t) {
+            let v = null;
+            let i = 0;
+            let neg = false;
+            let signed = false;
+            let c0 = t[0];
+            if (c0 == "+") || (c0 == "-") {
+                signed = true
+                neg = c0 == "-"
+                i = 1
+            }
+            let rest = Str.slice(t, i, t.length);
+            let base = 10;
+            if (!signed) && (t.length > 2) && (t[0] == "0") {
+                if t[1] == "x" { base = 16 }
+                if t[1] == "o" { base = 8 }
+                if t[1] == "b" { base = 2 }
+            }
+            if rest == "inf" {
+                v = INF
+                if neg { v = 0 - INF }
+            } else {
+                if rest == "nan" {
+                    v = NAN
+                } else {
+                    if base != 10 {
+                        let pr = runDigits(t, 2, base);
+                        if pr.ok && (pr.n > 0) && (pr.end == t.length) {
+                            v = pr.val
+                            if pr.inexact { lossy += 1 }
+                        } else {
+                            fail("invalid number '" + t + "'")
+                        }
+                    } else {
+                        v = parseDecimal(t, i, neg)
+                    }
+                }
+            }
+            v
+        }
+
+        fn parseDecimal(t, i, neg) {
+            let ip = runDigits(t, i, 10);
+            let ok = ip.ok && (ip.n > 0);
+            if ok && (ip.n > 1) && (t[i] == "0") { ok = false }
+            let value = ip.val;
+            let isFloat = false;
+            let j = ip.end;
+            if ok && (t[j] == ".") {
+                isFloat = true
+                let fr = runDigits(t, j + 1, 10);
+                if fr.ok && (fr.n > 0) {
+                    let scale = pow10(fr.n);
+                    value = (ip.val * scale + fr.val) / scale
+                    j = fr.end
+                } else {
+                    ok = false
+                }
+            }
+            if ok && ((t[j] == "e") || (t[j] == "E")) {
+                isFloat = true
+                let k = j + 1;
+                let eneg = false;
+                if (t[k] == "+") || (t[k] == "-") {
+                    eneg = t[k] == "-"
+                    k += 1
+                }
+                let ex = runDigits(t, k, 10);
+                if ex.ok && (ex.n > 0) {
+                    // in Bloecken skalieren: 10^10 ist in float32 noch exakt,
+                    // so bleibt der Rundungsfehler klein
+                    let steps = ex.val;
+                    if steps > 400 { steps = 400 }
+                    while steps > 0 {
+                        let chunk = 10;
+                        if steps < 10 { chunk = steps }
+                        if eneg { value = value / pow10(chunk) } else { value = value * pow10(chunk) }
+                        steps -= chunk
+                    }
+                    j = ex.end
+                } else {
+                    ok = false
+                }
+            }
+            if ok && (j != t.length) { ok = false }
+            let v = null;
+            if ok {
+                if (!isFloat) && ip.inexact { lossy += 1 }
+                v = value
+                if neg { v = 0 - value }
+            } else {
+                fail("invalid number '" + t + "'")
+            }
+            v
+        }
+
+        // n Ziffern ab Index i, sonst -1
+        fn numAt(t, i, n) {
+            let v = 0;
+            let k = 0;
+            let ok = true;
+            while k < n {
+                let d = idx(DIGITS, t[i + k]);
+                if d < 0 { ok = false } else { v = v * 10 + d }
+                k += 1
+            }
+            let r = 0 - 1;
+            if ok { r = v }
+            r
+        }
+
+        fn daysIn(year, month) {
+            let d = 31;
+            if (month == 4) || (month == 6) || (month == 9) || (month == 11) { d = 30 }
+            if month == 2 {
+                d = 28
+                if (year % 4 == 0) && ((year % 100 != 0) || (year % 400 == 0)) { d = 29 }
+            }
+            d
+        }
+
+        fn parseDatetime(t) {
+            let bad = false;
+            let p = 0;
+            let hasDate = false;
+            let hasTime = false;
+            let year = null;
+            let month = null;
+            let day = null;
+            let hour = null;
+            let minute = null;
+            let second = null;
+            let fraction = null;
+            let offset = null;
+            if (t.length >= 10) && (t[4] == "-") {
+                hasDate = true
+                year = numAt(t, 0, 4)
+                month = numAt(t, 5, 2)
+                day = numAt(t, 8, 2)
+                if (t[7] != "-") || (year < 0) || (month < 1) || (month > 12) || (day < 1) { bad = true }
+                if !bad { if day > daysIn(year, month) { bad = true } }
+                p = 10
+            }
+            let sepSeen = false;
+            if !bad {
+                let sep = t[p];
+                if hasDate {
+                    if p < t.length {
+                        if (sep == "T") || (sep == "t") || (sep == " ") {
+                            p += 1
+                            sepSeen = true
+                        } else {
+                            bad = true
+                        }
+                    }
+                }
+            }
+            if !bad {
+                if (p < t.length) || (!hasDate) { hasTime = true }
+            }
+            if sepSeen && !hasTime { bad = true }
+            if hasTime && !bad {
+                hour = numAt(t, p, 2)
+                minute = numAt(t, p + 3, 2)
+                second = numAt(t, p + 6, 2)
+                if (t[p + 2] != ":") || (t[p + 5] != ":") || (hour < 0) || (hour > 23) || (minute < 0) || (minute > 59) || (second < 0) || (second > 59) {
+                    bad = true
+                }
+                p += 8
+                if !bad {
+                    if t[p] == "." {
+                        let fp = p + 1;
+                        while isDigit(t[fp]) { fp += 1 }
+                        if fp == p + 1 { bad = true } else { fraction = Str.slice(t, p + 1, fp) }
+                        p = fp
+                    }
+                }
+                if (!bad) && hasDate && (p < t.length) {
+                    let oc = t[p];
+                    if (oc == "Z") || (oc == "z") {
+                        offset = "Z"
+                        p += 1
+                    } else {
+                        if (oc == "+") || (oc == "-") {
+                            let oh = numAt(t, p + 1, 2);
+                            let om = numAt(t, p + 4, 2);
+                            if (t[p + 3] != ":") || (oh < 0) || (oh > 23) || (om < 0) || (om > 59) { bad = true }
+                            offset = Str.slice(t, p, p + 6)
+                            p += 6
+                        } else {
+                            bad = true
+                        }
+                    }
+                }
+            }
+            if p != t.length { bad = true }
+            let v = null;
+            if bad {
+                fail("invalid date or time '" + t + "'")
+            } else {
+                let kind = "local-time";
+                if hasDate {
+                    if !hasTime {
+                        kind = "local-date"
+                    } else {
+                        if offset != null { kind = "offset-datetime" } else { kind = "local-datetime" }
+                    }
+                }
+                v = { isDatetime: true, kind: kind, text: t, year: year, month: month, day: day, hour: hour, minute: minute, second: second, fraction: fraction, offset: offset }
+            }
+            v
+        }
+
+        // ---------- Werte ----------
+        fn isDelim(c) {
+            (c == "") || (c == ",") || (c == "]") || (c == "}") || (c == "#") || (c == " ") || (c == TAB) || (c == NL) || (c == CR)
+        }
+
+        fn readToken() {
+            let start = pos;
+            while !isDelim(cur()) { pos += 1 }
+            Str.slice(text, start, pos)
+        }
+
+        fn parseBare() {
+            let tokStart = pos;
+            let t = readToken();
+            let v = null;
+            if t.length == 0 {
+                fail("expected value")
+            } else {
+                // Datum und Uhrzeit duerfen durch ein Leerzeichen getrennt sein
+                if (t.length == 10) && (t[4] == "-") && (cur() == " ") && isDigit(at(pos + 1)) {
+                    pos += 1
+                    t = t + " " + readToken()
+                }
+                if t == "true" {
+                    v = true
+                } else {
+                    if t == "false" {
+                        v = false
+                    } else {
+                        // Fehler zeigen auf den Anfang des Tokens
+                        let endPos = pos;
+                        pos = tokStart
+                        if ((t.length >= 10) && (t[4] == "-")) || ((t.length >= 8) && (t[2] == ":")) {
+                            v = parseDatetime(t)
+                        } else {
+                            v = parseNumber(t)
+                        }
+                        pos = endPos
+                    }
+                }
+            }
+            v
+        }
+
+        // ---------- Einfuegen ----------
+        // Schluessel (ggf. mit Punkten) in eine Tabelle eintragen
+        fn insertKV(node, keys, v) {
+            let r = node;
+            let key = keys.head;
+            let rest = keys.tail;
+            let exists = hasKey(node, key);
+            if rest == null {
+                if !exists {
+                    r = addEntry(node, key, v)
+                } else {
+                    failStmt("duplicate key '" + key + "'")
+                }
+            } else {
+                if !exists {
+                    r = addEntry(node, key, insertKV(emptyTable("dotted"), rest, v))
+                } else {
+                    let e = findEntry(node.items, key);
+                    if (e.v.isTable == true) && (e.v.st == "dotted") {
+                        r = setEntry(node, key, insertKV(e.v, rest, v))
+                    } else {
+                        failStmt("key '" + key + "' is already defined and cannot be extended")
+                    }
+                }
+            }
+            r
+        }
+
+        // Tabellenkopf [a.b] bzw. [[a.b]]: Knoten anlegen bzw. oeffnen
+        fn descend(node, path, aot) {
+            let r = node;
+            let key = path.head;
+            let rest = path.tail;
+            let exists = hasKey(node, key);
+            let e = null;
+            if exists { e = findEntry(node.items, key) }
+            if rest == null {
+                if aot {
+                    if !exists {
+                        r = addEntry(node, key, mkArr(true, List.cons(emptyTable("explicit"), null)))
+                    } else {
+                        if isAot(e.v) {
+                            r = setEntry(node, key, mkArr(true, List.cons(emptyTable("explicit"), e.v.items)))
+                        } else {
+                            failStmt("cannot define array of tables '" + key + "': key is already in use")
+                        }
+                    }
+                } else {
+                    if !exists {
+                        r = addEntry(node, key, emptyTable("explicit"))
+                    } else {
+                        if (e.v.isTable == true) && (e.v.st == "implicit") {
+                            r = setEntry(node, key, mkTable("explicit", e.v.items, e.v.keys))
+                        } else {
+                            failStmt("table '" + key + "' is already defined")
+                        }
+                    }
+                }
+            } else {
+                if !exists {
+                    r = addEntry(node, key, descend(emptyTable("implicit"), rest, aot))
+                } else {
+                    if e.v.isTable == true {
+                        if e.v.st == "inline" {
+                            failStmt("cannot extend inline table '" + key + "'")
+                        } else {
+                            r = setEntry(node, key, descend(e.v, rest, aot))
+                        }
+                    } else {
+                        if isAot(e.v) {
+                            let elem = descend(e.v.items.head, rest, aot);
+                            r = setEntry(node, key, mkArr(true, List.cons(elem, e.v.items.tail)))
+                        } else {
+                            failStmt("key '" + key + "' is not a table")
+                        }
+                    }
+                }
+            }
+            r
+        }
+
+        fn parseArray() {
+            pos += 1
+            let items = null;
+            let going = true;
+            skipFiller()
+            while going && !failed {
+                if cur() == "]" {
+                    pos += 1
+                    going = false
+                } else {
+                    let v = parseValue();
+                    if !failed {
+                        items = List.cons(v, items)
+                        skipFiller()
+                        let c = cur();
+                        if c == "," {
+                            pos += 1
+                            skipFiller()
+                        } else {
+                            if c == "]" {
+                                pos += 1
+                                going = false
+                            } else {
+                                fail("expected ',' or ']' in array")
+                            }
+                        }
+                    }
+                }
+            }
+            mkArr(false, items)
+        }
+
+        fn parseInline() {
+            pos += 1
+            let node = emptyTable("inline");
+            skipWs()
+            if cur() == "}" {
+                pos += 1
+            } else {
+                let going = true;
+                while going && !failed {
+                    skipWs()
+                    let keys = parseKeyPath();
+                    skipWs()
+                    if !failed {
+                        if cur() == "=" { pos += 1 } else { fail("expected '=' in inline table") }
+                    }
+                    skipWs()
+                    let v = null;
+                    if !failed { v = parseValue() }
+                    if !failed {
+                        stmtStart = pos
+                        node = insertKV(node, keys, v)
+                    }
+                    skipWs()
+                    if !failed {
+                        if cur() == "," {
+                            pos += 1
+                        } else {
+                            if cur() == "}" {
+                                pos += 1
+                                going = false
+                            } else {
+                                fail("expected ',' or '}' in inline table")
+                            }
+                        }
+                    }
+                }
+            }
+            node
+        }
+
+        fn parseValue() {
+            nValues += 1
+            let c = cur();
+            let v = null;
+            if c == "\"" {
+                if looking("\"\"\"") { v = parseMultiBasic() } else { v = parseBasic() }
+            } else {
+                if c == "'" {
+                    if looking("'''") { v = parseMultiLiteral() } else { v = parseLiteral() }
+                } else {
+                    if c == "[" {
+                        v = parseArray()
+                    } else {
+                        if c == "{" { v = parseInline() } else { v = parseBare() }
+                    }
+                }
+            }
+            v
+        }
+
+        // ---------- Dokument ----------
+        let root = emptyTable("explicit");
+        let curNode = root;
+        let curPath = null;
+
+        fn doHeader() {
+            let aot = at(pos + 1) == "[";
+            if aot { pos += 2 } else { pos += 1 }
+            skipWs()
+            let keys = parseKeyPath();
+            skipWs()
+            if !failed {
+                if aot {
+                    if looking("]]") { pos += 2 } else { fail("expected ']]'") }
+                } else {
+                    if cur() == "]" { pos += 1 } else { fail("expected ']'") }
+                }
+            }
+            if !failed { endOfLine() }
+            if !failed {
+                root = putAt(root, curPath, curNode)
+                root = descend(root, keys, aot)
+                if !failed {
+                    curPath = keys
+                    curNode = getAt(root, keys)
+                }
+            }
+            true
+        }
+
+        fn doKeyValue() {
+            let keys = parseKeyPath();
+            skipWs()
+            if !failed {
+                if cur() == "=" { pos += 1 } else { fail("expected '=' after key") }
+            }
+            skipWs()
+            let v = null;
+            if !failed { v = parseValue() }
+            if !failed { endOfLine() }
+            if !failed { curNode = insertKV(curNode, keys, v) }
+            true
+        }
+
+        while !failed && (pos < len) {
+            skipWs()
+            stmtStart = pos
+            let c = cur();
+            if c == "#" {
+                skipComment()
+            } else {
+                if c == NL {
+                    pos += 1
+                } else {
+                    if c == CR {
+                        if at(pos + 1) == NL { pos += 2 } else { fail("bare carriage return") }
+                    } else {
+                        if c == "[" {
+                            doHeader()
+                        } else {
+                            if c != "" { doKeyValue() }
+                        }
+                    }
+                }
+            }
+        }
+
+        let ok = !failed;
+        let value = null;
+        if ok {
+            root = putAt(root, curPath, curNode)
+            value = finalize(root)
+        }
+
+        // Zeile und Spalte der Fehlerstelle
+        let line = 1;
+        let lineStart = 0;
+        let i = 0;
+        while i < errPos {
+            if text[i] == NL {
+                line += 1
+                lineStart = i + 1
+            }
+            i += 1
+        }
+        let res = { ok: ok, value: value, error: errMsg, errPos: errPos, errLine: line, errCol: errPos - lineStart + 1, values: nValues, undecoded: undecoded, lossy: lossy };
+        res
+    }
+
+    fn parse(text) { parseWith(text, null) }
+
+    {
+        parse: parse,
+        parseWith: parseWith,
+        get: get,
+        getOr: getOr,
+        has: has,
+        isDatetime: isDatetime,
+        toText: toText,
+    }
+}
+const Toml = flingTomlModule();

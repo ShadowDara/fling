@@ -229,6 +229,17 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // fling toml lib
+                    else if (path == "@std_toml")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(flingstdtoml);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // intern lib
                     else if (path == "@___intern_runner")
                     {

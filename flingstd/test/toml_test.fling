@@ -1,0 +1,352 @@
+// ===================================================================
+//  flingstd/toml_test.fling  -  Tests fuer den TOML-Parser
+//  Aufruf (im Projektordner):  fling-lang flingstd/toml_test.fling
+// ===================================================================
+
+import("@std")
+import("@std_toml")
+
+let passed = 0;
+let failed = 0;
+
+fn report(name, detail) {
+    failed += 1
+    print("FAIL: " + name)
+    print("      " + detail)
+}
+
+// Dokument muss gueltig sein und als Text expected ergeben
+fn ok(name, text, expected) {
+    let r = Toml.parse(text);
+    if r.ok {
+        let got = Toml.toText(r.value);
+        if got == expected {
+            passed += 1
+        } else {
+            report(name, "expected " + expected + "  got " + got)
+        }
+    } else {
+        report(name, "unexpected error: " + r.error + " (line " + Toml.toText(r.errLine) + ", col " + Toml.toText(r.errCol) + ")")
+    }
+    true
+}
+
+// Dokument muss abgelehnt werden
+fn bad(name, text) {
+    let r = Toml.parse(text);
+    if r.ok {
+        report(name, "accepted invalid input, got " + Toml.toText(r.value))
+    } else {
+        passed += 1
+    }
+    true
+}
+
+fn eq(name, got, expected) {
+    if got == expected {
+        passed += 1
+    } else {
+        report(name, "expected " + Toml.toText(expected) + "  got " + Toml.toText(got))
+    }
+    true
+}
+
+const NL = Str.NL;
+
+// ------------------------------------------------------------ Grundlagen
+ok("empty", "", "{}")
+ok("only comments", "# hi" + NL + "   # there" + NL, "{}")
+ok("simple", "a = 1", "{'a':1}")
+ok("no trailing newline", "a = 'x'", "{'a':'x'}")
+ok("comment after value", "a = 1 # one" + NL + "b = 'x#y' # two", "{'a':1,'b':'x#y'}")
+ok("whitespace around", "   a   =   1   ", "{'a':1}")
+ok("order kept", "z = 1" + NL + "a = 2" + NL + "m = 3", "{'z':1,'a':2,'m':3}")
+ok("crlf", "a = 1\r\nb = 'x'\r\n[t]\r\nc = [1,\r\n2]\r\n", "{'a':1,'b':'x','t':{'c':[1,2]}}")
+
+// ------------------------------------------------------------ Zahlen
+ok("int signs", "a = +99" + NL + "b = 0" + NL + "c = -17" + NL + "d = -0", "{'a':99,'b':0,'c':-17,'d':0}")
+ok("int underscores", "a = 1_000" + NL + "b = 5_349_221", "{'a':1000,'b':5349221}")
+ok("int hex oct bin", "a = 0xff" + NL + "b = 0o755" + NL + "c = 0b1101" + NL + "d = 0xDEAD", "{'a':255,'b':493,'c':13,'d':57005}")
+ok("float basics", "a = 314e-2" + NL + "b = +1.0" + NL + "c = -0.01" + NL + "d = 0.5", "{'a':3.14,'b':1,'c':-0.01,'d':0.5}")
+ok("float fraction", "a = 3.1415" + NL + "b = 224_617.5", "{'a':3.1415,'b':224617.5}")
+ok("float exponent", "a = 1e06" + NL + "b = 5E+2" + NL + "c = 1.5e-3" + NL + "d = 6.626e-34", "{'a':1000000,'b':500,'c':0.0015,'d':6.626e-34}")
+ok("inf nan", "a = inf" + NL + "b = +inf" + NL + "c = -inf" + NL + "d = nan" + NL + "e = -nan", "{'a':inf,'b':inf,'c':-inf,'d':nan,'e':nan}")
+ok("bool", "a = true" + NL + "b = false", "{'a':true,'b':false}")
+bad("int leading zero", "a = 01")
+bad("int leading zero signed", "a = +01")
+bad("int double underscore", "a = 1__0")
+bad("int leading underscore", "a = _1")
+bad("int trailing underscore", "a = 1_")
+bad("float no fraction digits", "a = 1.")
+bad("float no int digits", "a = .5")
+bad("float underscore at dot", "a = 1_.5")
+bad("float exponent empty", "a = 1e")
+bad("float leading zero", "a = 03.5")
+bad("hex empty", "a = 0x")
+bad("hex signed", "a = +0x1")
+bad("hex invalid digit", "a = 0xg")
+bad("bin invalid digit", "a = 0b102")
+bad("bare word", "a = foo")
+bad("capital bool", "a = True")
+bad("missing value", "a = ")
+bad("missing value comment", "a = # x")
+bad("INF uppercase", "a = INF")
+
+// ------------------------------------------------------------ Strings
+ok("literal", "a = 'C:\\Users\\x'", "{'a':'C:\\Users\\x'}")
+ok("basic escapes", "a = \"t:\\t q:\\\" b:\\\\ n:\\n r:\\r\"", "{'a':'t:" + Str.TAB + " q:\" b:\\ n:" + NL + " r:" + "\r" + "'}")
+ok("unicode escape ascii", "a = \"\\u0041\\U00000042\"", "{'a':'AB'}")
+ok("empty strings", "a = \"\"" + NL + "b = ''", "{'a':'','b':''}")
+ok("multi basic", "a = \"\"\"" + NL + "one" + NL + "two\"\"\"", "{'a':'one" + NL + "two'}")
+ok("multi basic same line", "a = \"\"\"x\"\"\"", "{'a':'x'}")
+ok("multi basic continuation", "a = \"\"\"The quick \\" + NL + "   brown \\  " + NL + NL + "   fox\"\"\"", "{'a':'The quick brown fox'}")
+ok("multi basic quotes", "a = \"\"\"say \"hi\" and \"\"bye\"\"\"\"\"", "{'a':'say \"hi\" and \"\"bye\"\"'}")
+ok("multi basic crlf", "a = \"\"\"\r\nx\r\ny\"\"\"", "{'a':'x" + NL + "y'}")
+ok("multi literal", "a = '''" + NL + "raw \\n" + NL + "text'''", "{'a':'raw \\n" + NL + "text'}")
+ok("multi literal quotes", "a = '''it''s '' ok'''" + NL + "b = '''x'''''", "{'a':'it''s '' ok','b':'x'''}")
+bad("multi literal four quotes inside", "a = '''it''s '''' ok'''")
+bad("unterminated basic", "a = \"abc")
+bad("unterminated literal", "a = 'abc")
+bad("newline in basic", "a = \"ab" + NL + "c\"")
+bad("newline in literal", "a = 'ab" + NL + "c'")
+bad("unterminated multi", "a = \"\"\"abc")
+bad("bad escape", "a = \"\\q\"")
+bad("short unicode", "a = \"\\u12\"")
+bad("surrogate", "a = \"\\uD800\"")
+bad("too large unicode", "a = \"\\U00110000\"")
+bad("literal has no escapes in multi", "a = '''x" + NL)
+bad("too many quotes", "a = \"\"\"x\"\"\"\"\"\"")
+bad("string then garbage", "a = 'x' y")
+
+// \u-Escapes ausserhalb ASCII bleiben stehen und werden gezaehlt
+let ur = Toml.parse("a = \"caf\\u00e9\"");
+eq("undecoded text", Toml.get(ur.value, "a"), "caf\\u00e9")
+eq("undecoded count", ur.undecoded, 1)
+
+fn fakeChr(cp) { "<" + Toml.toText(cp) + ">" }
+let hr = Toml.parseWith("a = \"x\\u00e9\\U0001F600\\b\"", { chr: fakeChr });
+eq("chr hook", Toml.get(hr.value, "a"), "x<233><128512><8>")
+eq("chr hook undecoded", hr.undecoded, 0)
+
+// ------------------------------------------------------------ Datum / Zeit
+ok("offset datetime", "a = 1979-05-27T07:32:00Z" + NL + "b = 1979-05-27T00:32:00-07:00" + NL + "c = 1979-05-27T00:32:00.999999+09:30",
+    "{'a':1979-05-27T07:32:00Z,'b':1979-05-27T00:32:00-07:00,'c':1979-05-27T00:32:00.999999+09:30}")
+ok("space separator", "a = 1979-05-27 07:32:00Z", "{'a':1979-05-27 07:32:00Z}")
+ok("local datetime", "a = 1979-05-27T07:32:00", "{'a':1979-05-27T07:32:00}")
+ok("local date", "a = 1979-05-27", "{'a':1979-05-27}")
+ok("local time", "a = 07:32:00" + NL + "b = 00:32:00.5", "{'a':07:32:00,'b':00:32:00.5}")
+ok("lowercase t z", "a = 1979-05-27t07:32:00z", "{'a':1979-05-27t07:32:00z}")
+ok("leap day", "a = 2024-02-29" + NL + "b = 2000-02-29", "{'a':2024-02-29,'b':2000-02-29}")
+ok("date in array", "a = [1979-05-27, 07:32:00]", "{'a':[1979-05-27,07:32:00]}")
+bad("month 13", "a = 1979-13-01")
+bad("month 0", "a = 1979-00-01")
+bad("day 0", "a = 1979-05-00")
+bad("feb 30", "a = 1979-02-30")
+bad("feb 29 non-leap", "a = 2023-02-29")
+bad("feb 29 century", "a = 1900-02-29")
+bad("apr 31", "a = 2020-04-31")
+bad("hour 24", "a = 24:00:00")
+bad("minute 60", "a = 07:60:00")
+bad("second 60", "a = 07:32:60")
+bad("time without seconds", "a = 07:32")
+bad("date trailing T", "a = 1979-05-27T")
+bad("offset without time", "a = 1979-05-27Z")
+bad("fraction empty", "a = 07:32:00.")
+bad("bad offset", "a = 1979-05-27T07:32:00+25:00")
+bad("offset on local time", "a = 07:32:00Z")
+bad("date garbage", "a = 1979-05-2x")
+
+let dt = Toml.parse("a = 1979-05-27T07:32:12.25-08:00" + NL + "b = 1979-05-27" + NL + "c = 07:32:00");
+let da = Toml.get(dt.value, "a");
+eq("dt is datetime", Toml.isDatetime(da), true)
+eq("dt kind", da.kind, "offset-datetime")
+eq("dt year", da.year, 1979)
+eq("dt month", da.month, 5)
+eq("dt day", da.day, 27)
+eq("dt hour", da.hour, 7)
+eq("dt minute", da.minute, 32)
+eq("dt second", da.second, 12)
+eq("dt fraction", da.fraction, "25")
+eq("dt offset", da.offset, "-08:00")
+let db = Toml.get(dt.value, "b");
+let dc = Toml.get(dt.value, "c");
+eq("dt local-date kind", db.kind, "local-date")
+eq("dt local-date hour", db.hour, null)
+eq("dt local-time kind", dc.kind, "local-time")
+eq("isDatetime string", Toml.isDatetime("1979-05-27"), false)
+eq("isDatetime number", Toml.isDatetime(5), false)
+
+// ------------------------------------------------------------ Arrays
+ok("array ints", "a = [1, 2, 3]", "{'a':[1,2,3]}")
+ok("array empty", "a = []" + NL + "b = [ ]", "{'a':[],'b':[]}")
+ok("array trailing comma", "a = [1, 2,]", "{'a':[1,2]}")
+ok("array nested", "a = [[1, 2], ['x', 'y'], []]", "{'a':[[1,2],['x','y'],[]]}")
+ok("array mixed", "a = [1, 'two', 3.5, true, [4]]", "{'a':[1,'two',3.5,true,[4]]}")
+ok("array multiline", "a = [" + NL + "  1, # one" + NL + "  # lonely comment" + NL + "  2," + NL + "]", "{'a':[1,2]}")
+ok("array of inline tables", "a = [{x = 1}, {x = 2}]", "{'a':[{'x':1},{'x':2}]}")
+ok("array strings with brackets", "a = ['[', ']', ',']", "{'a':['[',']',',']}")
+bad("array missing comma", "a = [1 2]")
+bad("array double comma", "a = [1,,2]")
+bad("array leading comma", "a = [,1]")
+bad("array unterminated", "a = [1, 2")
+bad("array bad value", "a = [1, foo]")
+
+// ------------------------------------------------------------ Schluessel
+ok("bare key chars", "key_1-A = 1", "{'key_1-A':1}")
+ok("numeric bare key", "1234 = 'x'", "{'1234':'x'}")
+ok("quoted keys", "\"a b\" = 1" + NL + "'c.d' = 2" + NL + "\"\" = 3", "{'a b':1,'c.d':2,'':3}")
+ok("dotted keys", "a.b.c = 1" + NL + "a.b.d = 2" + NL + "a.e = 3", "{'a':{'b':{'c':1,'d':2},'e':3}}")
+ok("dotted with spaces", "a . b = 1", "{'a':{'b':1}}")
+ok("dotted quoted", "a.\"b.c\".d = 1", "{'a':{'b.c':{'d':1}}}")
+ok("float-looking dotted", "3.14159 = 'pi'", "{'3':{'14159':'pi'}}")
+bad("empty key", "= 1")
+bad("key with space", "a b = 1")
+bad("key with dollar", "a$ = 1")
+bad("missing equals", "a 1")
+bad("key without value", "a")
+bad("dotted empty part", "a..b = 1")
+bad("dotted trailing dot", "a. = 1")
+bad("two on a line", "a = 1 b = 2")
+bad("duplicate key", "a = 1" + NL + "a = 2")
+bad("duplicate key types", "a = 1" + NL + "a = 'x'")
+bad("duplicate quoted/bare", "a = 1" + NL + "\"a\" = 2")
+bad("dotted over value", "a = 1" + NL + "a.b = 2")
+bad("dotted conflicts table", "a.b = 1" + NL + "a = 2")
+
+// ------------------------------------------------------------ Tabellen
+ok("table", "[a]" + NL + "x = 1" + NL + "[b]" + NL + "y = 2", "{'a':{'x':1},'b':{'y':2}}")
+ok("root keys then table", "r = 0" + NL + "[a]" + NL + "x = 1", "{'r':0,'a':{'x':1}}")
+ok("empty table", "[a]", "{'a':{}}")
+ok("nested tables", "[a.b.c]" + NL + "x = 1", "{'a':{'b':{'c':{'x':1}}}}")
+ok("table spaces", "[ a . b ]" + NL + "x = 1", "{'a':{'b':{'x':1}}}")
+ok("table quoted", "[\"a.b\"]" + NL + "x = 1", "{'a.b':{'x':1}}")
+ok("super table after", "[a.b]" + NL + "x = 1" + NL + "[a]" + NL + "y = 2", "{'a':{'b':{'x':1},'y':2}}")
+ok("dotted then sub table", "[fruit]" + NL + "apple.color = 'red'" + NL + "[fruit.apple.texture]" + NL + "smooth = true",
+    "{'fruit':{'apple':{'color':'red','texture':{'smooth':true}}}}")
+ok("table comment", "[a] # hi" + NL + "x = 1", "{'a':{'x':1}}")
+ok("dotted in table", "[a]" + NL + "b.c = 1" + NL + "b.d = 2", "{'a':{'b':{'c':1,'d':2}}}")
+bad("table twice", "[a]" + NL + "[a]")
+bad("table twice with keys", "[a]" + NL + "x = 1" + NL + "[a]" + NL + "y = 2")
+bad("table over value", "a = 1" + NL + "[a]")
+bad("sub table of value", "a = 1" + NL + "[a.b]")
+bad("table over dotted", "[a]" + NL + "b.c = 1" + NL + "[a.b]")
+bad("dotted extends header table", "[a.b.c]" + NL + "z = 9" + NL + "[a]" + NL + "b.c.t = 1")
+bad("dotted into implicit", "[a.b.c]" + NL + "[a]" + NL + "b.x = 1")
+bad("table empty name", "[]")
+bad("table unterminated", "[a")
+bad("table extra bracket", "[a]]")
+bad("table junk after", "[a] x")
+bad("table dotted empty", "[a..b]")
+
+// ------------------------------------------------------------ Array of tables
+ok("aot", "[[p]]" + NL + "n = 'a'" + NL + "[[p]]" + NL + "n = 'b'", "{'p':[{'n':'a'},{'n':'b'}]}")
+ok("aot empty element", "[[p]]" + NL + "[[p]]" + NL + "n = 1", "{'p':[{},{'n':1}]}")
+ok("aot subtable", "[[f]]" + NL + "name = 'apple'" + NL + "[f.physical]" + NL + "color = 'red'" + NL + "[[f.v]]" + NL + "n = 'a'" + NL + "[[f.v]]" + NL + "n = 'b'" + NL + "[[f]]" + NL + "name = 'banana'" + NL + "[[f.v]]" + NL + "n = 'c'",
+    "{'f':[{'name':'apple','physical':{'color':'red'},'v':[{'n':'a'},{'n':'b'}]},{'name':'banana','v':[{'n':'c'}]}]}")
+ok("aot nested path", "[[a.b]]" + NL + "x = 1" + NL + "[[a.b]]" + NL + "x = 2", "{'a':{'b':[{'x':1},{'x':2}]}}")
+ok("aot spaces", "[[ a ]]" + NL + "x = 1", "{'a':[{'x':1}]}")
+ok("aot same subtable per element", "[[a]]" + NL + "[a.b]" + NL + "[[a]]" + NL + "[a.b]", "{'a':[{'b':{}},{'b':{}}]}")
+bad("aot over static array", "a = [{x = 1}]" + NL + "[[a]]")
+bad("aot over table", "[a]" + NL + "[[a]]")
+bad("table over aot", "[[a]]" + NL + "[a]")
+bad("aot over value", "a = 1" + NL + "[[a]]")
+bad("aot unterminated", "[[a]")
+bad("aot spaced brackets", "[[a] ]")
+bad("aot subtable twice", "[[a]]" + NL + "[a.b]" + NL + "[a.b]")
+
+// ------------------------------------------------------------ Inline-Tabellen
+ok("inline", "a = {x = 1, y = 'z'}", "{'a':{'x':1,'y':'z'}}")
+ok("inline empty", "a = {}" + NL + "b = { }", "{'a':{},'b':{}}")
+ok("inline nested", "a = {b = {c = 1}}", "{'a':{'b':{'c':1}}}")
+ok("inline dotted", "a = {b.c = 1, b.d = 2}", "{'a':{'b':{'c':1,'d':2}}}")
+ok("inline with array", "a = {l = [1, 2], s = 'x'}", "{'a':{'l':[1,2],'s':'x'}}")
+ok("inline in table", "[t]" + NL + "p = {x = 1}", "{'t':{'p':{'x':1}}}")
+bad("inline trailing comma", "a = {x = 1,}")
+bad("inline newline", "a = {x = 1," + NL + "y = 2}")
+bad("inline duplicate", "a = {x = 1, x = 2}")
+bad("inline unterminated", "a = {x = 1")
+bad("inline missing value", "a = {x}")
+bad("inline extend by dotted", "a = {x = 1}" + NL + "a.y = 2")
+bad("inline extend by header", "a = {x = 1}" + NL + "[a.b]")
+bad("inline reopen by header", "a = {x = 1}" + NL + "[a]")
+
+// ------------------------------------------------------------ Struktur / Fehler
+bad("bare carriage return", "a = 1\rb = 2")
+bad("garbage line", "a = 1" + NL + "!!!")
+bad("value after table header", "[a] b = 1")
+
+// Fehlerposition
+let er = Toml.parse("a = 1" + NL + "b = 2" + NL + "c = ?");
+eq("error ok flag", er.ok, false)
+eq("error value null", er.value, null)
+eq("error line", er.errLine, 3)
+eq("error col", er.errCol, 5)
+let dr = Toml.parse("x = 1" + NL + "x = 2");
+eq("dup error line", dr.errLine, 2)
+eq("dup error text", dr.error, "duplicate key 'x'")
+
+// Ganzzahlen ueber 2^24 sind float32 und werden gemeldet
+let l1 = Toml.parse("a = 16777217");
+let l2 = Toml.parse("a = 16777216");
+let l3 = Toml.parse("a = 123456789.5");
+let l4 = Toml.parse("a = 1" + NL + "b = [1, 2]");
+eq("lossy flag", l1.lossy, 1)
+eq("not lossy", l2.lossy, 0)
+eq("not lossy float", l3.lossy, 0)
+eq("values counted", l4.values, 4)
+
+// ------------------------------------------------------------ Zugriff
+const sample = "title = 'x'
+[server]
+host = 'h'
+port = 8080
+ports = [1, 2]
+none = []
+[server.tls]
+on = false
+[[user]]
+name = 'a'
+[[user]]
+name = 'b'
+";
+const docResult = Toml.parse(sample);
+const doc = docResult.value;
+eq("get top", Toml.get(doc, "title"), "x")
+eq("get nested", Toml.get(doc, "server.port"), 8080)
+eq("get deeper", Toml.get(doc, "server.tls.on"), false)
+eq("get missing", Toml.get(doc, "server.nope"), null)
+eq("get through value", Toml.get(doc, "title.x"), null)
+eq("getOr hit", Toml.getOr(doc, "server.port", 1), 8080)
+eq("getOr miss", Toml.getOr(doc, "server.nope", 1), 1)
+eq("getOr false value", Toml.getOr(doc, "server.tls.on", true), false)
+eq("has yes", Toml.has(doc, "server.host"), true)
+eq("has no", Toml.has(doc, "server.nope"), false)
+eq("has empty array", Toml.has(doc, "server.none"), true)
+eq("get with key list", Toml.get(doc, List.of(["server", "host"])), "h")
+let dk = Toml.parse("'a.b' = 7");
+eq("get dotted key as list", Toml.get(dk.value, List.of(["a.b"])), 7)
+eq("get list item", List.get(Toml.get(doc, "server.ports"), 1), 2)
+let users = Toml.get(doc, "user");
+eq("get aot item", Dict.get(List.get(users, 1), "name"), "b")
+eq("works with Dict.keys", List.join(Dict.keys(Toml.get(doc, "server")), ","), "host,port,ports,none,tls")
+eq("doc is dict", Type.of(doc), "dict")
+eq("array is list", Type.of(Toml.get(doc, "server.ports")), "list")
+
+// ------------------------------------------------------------ toText
+eq("toText numbers", Toml.toText(List.of([0, 1, 16777216, 0 - 5, 1 / 2, 1 / 8, 100000 * 1000, 1 / 1000, 1 / 100000000])), "[0,1,16777216,-5,0.5,0.125,100000000,0.001,1e-8]")
+eq("toText big", Toml.toText(List.of([1000000000 * 1000, 123456 * 1000000000])), "[1e+12,1.23456e+14]")
+
+// ------------------------------------------------------------ Groesseres Dokument
+let big = "";
+let bi = 0;
+while bi < 60 {
+    big = big + "[s" + Toml.toText(bi) + "]" + NL + "name = 'n" + Toml.toText(bi) + "'" + NL + "v = " + Toml.toText(bi) + NL + "list = [1, 2, 3]" + NL
+    bi += 1
+}
+let bigr = Toml.parse(big);
+eq("big ok", bigr.ok, true)
+eq("big value", Toml.get(bigr.value, "s59.v"), 59)
+eq("big name", Toml.get(bigr.value, "s30.name"), "n30")
+
+print("")
+print("toml tests: " + Toml.toText(passed) + " passed, " + Toml.toText(failed) + " failed")
