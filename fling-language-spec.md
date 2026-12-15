@@ -68,6 +68,7 @@ Primary    := Name | Number | String | "(" Expression ")"
 | `import("@std_json")` | `Json.parse`, `Json.parseTokens`, `Json.token` (lädt `@std`) |
 | `import("@std_color")` | `Ansi` |
 | `import("@base")` | `println`, `fling_version`, `fling_builddate`, `view_imports` |
+| `import("@std_file")` | `File.read`, `File.readLines`, `File.write`, `File.append`, `File.exists`, `File.remove` |
 
 ## 5. Fehlerklassen
 

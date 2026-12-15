@@ -302,6 +302,9 @@ void fling::runREPL()
     auto env = std::make_shared<Environment>(nullptr);
     // envirment::setupStandardEnvironment(*env);
 
+    Program program = parser.produceAST("import(\"@base\")");
+    evaluate(program, env);
+
     // Bei EOF (oder Lesefehler) beenden statt endlos zu laufen
     for (;;)
     {

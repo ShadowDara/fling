@@ -1,5 +1,6 @@
 #include "envirments.hpp"
 #include "../frontend/parser.hpp"
+#include "frontend/errors.hpp"
 #include "interpreter.hpp"
 #include "values.hpp"
 
@@ -142,9 +143,17 @@ void envirment::setupStandardEnvironment(Environment& env)
                         "import erwartet einen Dateipfad als String oder einen standardlib Name");
                 }
                 const std::string& path = args[0].str;
+                
+                // already loaded
                 if (env->loaded.count(path))
                 {
                     return RuntimeVal::Boolean(false);
+                }
+
+                // blocked
+                if (env->blocked.count(path))
+                {
+                    throw fling::RuntimeError("This part is blocked for importing");
                 }
 
                 // load intern stdlib
@@ -185,6 +194,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     {
                         env->loaded.insert(path);
                         load_std_base(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // native file-access module
+                    else if (path == "@std_file")
+                    {
+                        env->loaded.insert(path);
+                        load_std_file(env);
                         return RuntimeVal::Boolean(true);
                     }
 

@@ -23,7 +23,7 @@ run:
 	$(MAKE) build
 	./build/fling-lang
 
-runp:
+runp: dbuild
 	./dbuild/fling-lang ./example_proj/main.fling
 
 mrun:

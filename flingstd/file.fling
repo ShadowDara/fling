@@ -1,0 +1,20 @@
+// ===========================================================================
+// flingstd/file.fling - Dateizugriff als eigenes Fling-Standardmodul
+// ===========================================================================
+//
+// Laden:
+//     import("@std_file")
+//
+// Oder als Fling-Datei:
+//     import("flingstd/file.fling")
+
+import("@std_file")
+
+const FlingFile = {
+    read: File.read,
+    readLines: File.readLines,
+    write: File.write,
+    append: File.append,
+    exists: File.exists,
+    remove: File.remove,
+};

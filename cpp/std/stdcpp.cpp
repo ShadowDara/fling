@@ -1,5 +1,8 @@
 #include "stdcpp.hpp"
 #include "runtime/envirments.hpp"
+#include <cstdio>
+#include <fstream>
+#include <sstream>
 
 #ifndef USE_COLORS_AS_MACRO
 #define USE_COLORS_AS_MACRO 1
@@ -172,4 +175,132 @@ void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
                            return RuntimeVal::Number(std::trunc(args[0].number));
                        }),
                    true);
+}
+
+void load_std_file(std::shared_ptr<runtime::envirment::Environment> env)
+{
+    if (!env)
+    {
+        return;
+    }
+
+    RuntimeVal file = RuntimeVal::Object();
+
+    file.properties["read"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                std::ifstream stream(args[0].str);
+                if (!stream)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                std::ostringstream buffer;
+                buffer << stream.rdbuf();
+                return RuntimeVal::String(buffer.str());
+            }));
+
+    file.properties["readLines"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                std::ifstream stream(args[0].str);
+                if (!stream)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                std::vector<RuntimeVal> lines;
+                std::string line;
+                while (std::getline(stream, line))
+                {
+                    lines.push_back(RuntimeVal::String(line));
+                }
+                return RuntimeVal::Array(std::move(lines));
+            }));
+
+    file.properties["write"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 2 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                std::ofstream stream(args[0].str,
+                                     std::ios::out | std::ios::trunc);
+                if (!stream)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+                stream << args[1].str;
+                return RuntimeVal::Boolean(static_cast<bool>(stream));
+            }));
+
+    file.properties["append"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 2 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                std::ofstream stream(args[0].str,
+                                     std::ios::out | std::ios::app);
+                if (!stream)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+                stream << args[1].str;
+                return RuntimeVal::Boolean(static_cast<bool>(stream));
+            }));
+
+    file.properties["exists"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+                std::ifstream stream(args[0].str);
+                return RuntimeVal::Boolean(static_cast<bool>(stream));
+            }));
+
+    file.properties["remove"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+                return RuntimeVal::Boolean(
+                    std::remove(args[0].str.c_str()) == 0);
+            }));
+
+    env->declareVar("File", std::move(file), true);
 }

@@ -12,3 +12,6 @@ void load_std_color(std::shared_ptr<fling::runtime::envirment::Environment> env)
 void load_std_license(std::shared_ptr<fling::runtime::envirment::Environment> env);
 
 void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env);
+
+// Native file-access module exposed by import("@std_file").
+void load_std_file(std::shared_ptr<fling::runtime::envirment::Environment> env);

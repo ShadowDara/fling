@@ -6,6 +6,7 @@
 - added json parser (`@std_json`)
 - added color module (`@std_color`)
 - added base module (`@base`) with `println`, version and build date
+- added separate file module (`@std_file`) with read, readLines, write, append, exists and remove
 - added `import` for files and std parts, C++ API for own std parts
 - added compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`)
 - added string escapes and `_` in identifiers
