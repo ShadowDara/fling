@@ -37,3 +37,12 @@ void runREPL()
     std::cout << "REPL for fling:" << std::endl;
     fling::runREPL();
 }
+
+void run_project()
+{
+    Parser parser;
+    auto env = std::make_shared<Environment>(nullptr);
+    Program program =
+        parser.produceAST("import(\"@___intern_runner\")");
+    (void)evaluate(program, env);
+}

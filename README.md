@@ -29,6 +29,12 @@ make build
 ./build/fling-lang script.fling   # run files
 ```
 
+Das komplette Plain-Config-Beispiel läuft mit:
+
+```sh
+make runplain
+```
+
 ```fling
 import("@base")
 

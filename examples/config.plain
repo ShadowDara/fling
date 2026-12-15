@@ -1,0 +1,9 @@
+# Beispiel-Konfiguration fuer das Plain-Modul
+name: Fling
+debug: true
+port: 8080
+
+server: {
+  host: localhost
+  ports: [80, 443]
+}

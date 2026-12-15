@@ -1,0 +1,21 @@
+// ===========================================================================
+// flingstd/ini.fling - natives INI-Modul fuer Fling
+// ===========================================================================
+//
+// Laden:
+//     import("@std_ini")
+//
+// Oder als Fling-Datei:
+//     import("flingstd/ini.fling")
+
+import("@std_ini")
+
+const FlingIni = {
+    parse: Ini.parse,
+    load: Ini.load,
+    get: Ini.get,
+    set: Ini.set,
+    sections: Ini.sections,
+    keys: Ini.keys,
+    remove: Ini.remove,
+};

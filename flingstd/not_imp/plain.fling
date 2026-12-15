@@ -1,0 +1,19 @@
+// ===========================================================================
+// flingstd/plain.fling - natives Plain-Modul fuer Fling
+// ===========================================================================
+//
+// Laden:
+//     import("@std_plain")
+//
+// Oder als Fling-Datei:
+//     import("flingstd/plain.fling")
+
+import("@std_plain")
+
+const FlingPlain = {
+    parse: Plain.parse,
+    toJson: Plain.toJson,
+    get: Plain.get,
+    set: Plain.set,
+    remove: Plain.remove,
+};

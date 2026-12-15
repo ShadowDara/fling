@@ -7,6 +7,8 @@
 - added color module (`@std_color`)
 - added base module (`@base`) with `println`, version and build date
 - added separate file module (`@std_file`) with read, readLines, write, append, exists and remove
+- added native INI module (`@std_ini`) with parse, load, get, set, sections, keys and remove
+- added native Plain config module (`@std_plain`) with parse, toJson, get, set and remove; file access stays in `@std_file`
 - added `import` for files and std parts, C++ API for own std parts
 - added compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`)
 - added string escapes and `_` in identifiers

@@ -1,1 +1,15 @@
-// intern runner lib for 
+// intern runner lib for fling
+
+// imports
+import("@std_plain")
+import("@std_file")
+
+// load project file
+let text = File.read("./fling.plain");
+let loaded = Plain.parse(text);
+
+// process data
+if loaded.ok {
+    print("Name:", Plain.get(loaded.text, "name"))
+    println()
+}

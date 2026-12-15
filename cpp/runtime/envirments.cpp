@@ -205,6 +205,22 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // native INI parsing module
+                    else if (path == "@std_ini")
+                    {
+                        env->loaded.insert(path);
+                        load_std_ini(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // native Plain config module
+                    else if (path == "@std_plain")
+                    {
+                        env->loaded.insert(path);
+                        load_std_plain(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // intern lib
                     else if (path == "@___intern_runner")
                     {

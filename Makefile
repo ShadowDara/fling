@@ -1,6 +1,6 @@
 # Makefile for Fling
 
-all: drun
+all: drun std
 
 std:
 	python3 slicer.py
@@ -23,10 +23,16 @@ run:
 	$(MAKE) build
 	./build/fling-lang
 
-runp: dbuild
+runp: std dbuild
 	./dbuild/fling-lang ./example_proj/main.fling
+
+runplain: std dbuild
+	./dbuild/fling-lang ./examples/plain_example.fling
 
 mrun:
 	cmake -S . -B dbuild -DCMAKE_BUILD_TYPE=Debug
 	cmake --build dbuild --target macro-tets
 	./dbuild/macro-tets
+
+install: build
+	cp ./build/fling-lang /bin/fling

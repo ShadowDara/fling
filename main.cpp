@@ -71,6 +71,24 @@ int main(int argc, char** argv)
     // (Syntax-/Laufzeitfehler werden von runFile gefangen und gemeldet.)
     if (argc > 1)
     {
+        if (std::string(argv[1]) == "run")
+        {
+            try
+            {
+                Parser parser;
+                auto env = std::make_shared<Environment>(nullptr);
+                Program program =
+                    parser.produceAST("import(\"@___intern_runner\")");
+                (void)evaluate(program, env);
+                return 0;
+            }
+            catch (const std::exception& e)
+            {
+                fling::reportError(e);
+                return 1;
+            }
+        }
+
         bool ok = true;
         for (int i = 1; i < argc; ++i)
         {

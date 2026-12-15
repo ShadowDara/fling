@@ -410,11 +410,13 @@ inline constexpr char flingstdjson[] =
 " textResult = parseValue();\n      if !failed {\n        skipWhitespace()\n        if pos < text.length"
 " {\n          fail(\"unexpected content after value\")\n        }\n      }\n      let res = { ok: !failed,"
 " text: textResult, error: errMsg, errPos: errPos, values: count, depth: maxDepth };\n      res\n    }\n"
-"\n    {\n        parse: parse,\n        parseTokens: parseTokens,\n        token: token,\n    }\n}\nconst J"
-"son = flingJsonModule();\n";
+"\n    {\n        parse: parse,\n        parseTokens: parseTokens,\n        token: token,\n    }\n}\n\nconst "
+"Json = flingJsonModule();\n";
 
 inline constexpr char flinglicensetext[] =
 "This is the license for fling\n\n";
 
 inline constexpr char ___intern_runner[] =
-"// intern runner lib for ";
+"// intern runner lib for fling\n\n// imports\nimport(\"@std_plain\")\nimport(\"@std_file\")\n\n// load project"
+" file\nlet text = File.read(\"./fling.plain\");\nlet loaded = Plain.parse(text);\n\n// process data\nif loa"
+"ded.ok {\n    print(\"Name:\", Plain.get(loaded.text, \"name\"))\n    println()\n}\n";

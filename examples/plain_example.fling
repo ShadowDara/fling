@@ -1,0 +1,22 @@
+import("@std_plain")
+import("@std_file")
+
+let text = File.read("examples/config.plain");
+let loaded = Plain.parse(text);
+
+if loaded.ok {
+    println("Name:")
+    println(Plain.get(loaded.text, "name"))
+
+    println("Port:")
+    println(Plain.get(loaded.text, "port"))
+
+    let changed = Plain.set(loaded.text, "port", 9090);
+    changed = Plain.set(changed, "server.host", "127.0.0.1");
+    changed = Plain.remove(changed, "debug");
+
+    println("JSON:")
+    println(Plain.toJson(changed))
+
+    File.write("examples/config_changed.plain", changed);
+}

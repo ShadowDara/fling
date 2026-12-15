@@ -1,5 +1,7 @@
 #include "stdcpp.hpp"
 #include "runtime/envirments.hpp"
+#include "../data/SimpleIni.h"
+#include "../data/plain.hpp"
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -303,4 +305,484 @@ void load_std_file(std::shared_ptr<runtime::envirment::Environment> env)
             }));
 
     env->declareVar("File", std::move(file), true);
+}
+
+void load_std_ini(std::shared_ptr<runtime::envirment::Environment> env)
+{
+    if (!env)
+    {
+        return;
+    }
+
+    RuntimeVal ini = RuntimeVal::Object();
+
+    ini.properties["parse"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                CSimpleIniA config(true);
+                if (config.LoadData(args[0].str) != SI_OK)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                RuntimeVal result = RuntimeVal::Object();
+                CSimpleIniA::TNamesDepend sections;
+                config.GetAllSections(sections);
+
+                for (const auto& sectionEntry : sections)
+                {
+                    RuntimeVal sectionObject = RuntimeVal::Object();
+                    CSimpleIniA::TNamesDepend keys;
+                    config.GetAllKeys(sectionEntry.pItem, keys);
+
+                    for (const auto& keyEntry : keys)
+                    {
+                        const char* value = config.GetValue(
+                            sectionEntry.pItem,
+                            keyEntry.pItem,
+                            "");
+                        sectionObject.properties[keyEntry.pItem] =
+                            std::make_unique<RuntimeVal>(
+                                RuntimeVal::String(value ? value : ""));
+                    }
+
+                    result.properties[sectionEntry.pItem] =
+                        std::make_unique<RuntimeVal>(
+                            std::move(sectionObject));
+                }
+
+                return result;
+            }));
+
+    ini.properties["load"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                std::ifstream stream(args[0].str);
+                if (!stream)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                std::ostringstream buffer;
+                buffer << stream.rdbuf();
+                CSimpleIniA config(true);
+                if (config.LoadData(buffer.str()) != SI_OK)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                RuntimeVal result = RuntimeVal::Object();
+                CSimpleIniA::TNamesDepend sections;
+                config.GetAllSections(sections);
+
+                for (const auto& sectionEntry : sections)
+                {
+                    RuntimeVal sectionObject = RuntimeVal::Object();
+                    CSimpleIniA::TNamesDepend keys;
+                    config.GetAllKeys(sectionEntry.pItem, keys);
+
+                    for (const auto& keyEntry : keys)
+                    {
+                        const char* value = config.GetValue(
+                            sectionEntry.pItem,
+                            keyEntry.pItem,
+                            "");
+                        sectionObject.properties[keyEntry.pItem] =
+                            std::make_unique<RuntimeVal>(
+                                RuntimeVal::String(value ? value : ""));
+                    }
+
+                    result.properties[sectionEntry.pItem] =
+                        std::make_unique<RuntimeVal>(
+                            std::move(sectionObject));
+                }
+
+                return result;
+            }));
+
+    ini.properties["get"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 3 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String ||
+                    args[2].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                CSimpleIniA config(true);
+                if (config.LoadFile(args[0].str.c_str()) != SI_OK)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                const char* value = config.GetValue(
+                    args[1].str.c_str(),
+                    args[2].str.c_str(),
+                    nullptr);
+                return value
+                           ? RuntimeVal::String(value)
+                           : RuntimeVal::Null();
+            }));
+
+    ini.properties["set"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 4 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String ||
+                    args[2].type != RuntimeVal::Type::String ||
+                    args[3].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                CSimpleIniA config(true);
+                config.LoadFile(args[0].str.c_str());
+                if (config.SetValue(
+                        args[1].str.c_str(),
+                        args[2].str.c_str(),
+                        args[3].str.c_str(),
+                        nullptr,
+                        true) != SI_OK)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                return RuntimeVal::Boolean(
+                    config.SaveFile(args[0].str.c_str(), false) == SI_OK);
+            }));
+
+    ini.properties["sections"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                CSimpleIniA config(true);
+                if (config.LoadFile(args[0].str.c_str()) != SI_OK)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                CSimpleIniA::TNamesDepend sections;
+                config.GetAllSections(sections);
+                std::vector<RuntimeVal> result;
+                result.reserve(sections.size());
+                for (const auto& section : sections)
+                {
+                    result.push_back(RuntimeVal::String(section.pItem));
+                }
+                return RuntimeVal::Array(std::move(result));
+            }));
+
+    ini.properties["keys"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 2 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                CSimpleIniA config(true);
+                if (config.LoadFile(args[0].str.c_str()) != SI_OK)
+                {
+                    return RuntimeVal::Array({});
+                }
+
+                CSimpleIniA::TNamesDepend keys;
+                config.GetAllKeys(args[1].str.c_str(), keys);
+                std::vector<RuntimeVal> result;
+                result.reserve(keys.size());
+                for (const auto& key : keys)
+                {
+                    result.push_back(RuntimeVal::String(key.pItem));
+                }
+                return RuntimeVal::Array(std::move(result));
+            }));
+
+    ini.properties["remove"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 3 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String ||
+                    args[2].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                CSimpleIniA config(true);
+                if (config.LoadFile(args[0].str.c_str()) != SI_OK)
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+
+                if (!config.Delete(
+                        args[1].str.c_str(),
+                        args[2].str.c_str(),
+                        true))
+                {
+                    return RuntimeVal::Boolean(false);
+                }
+                return RuntimeVal::Boolean(
+                    config.SaveFile(args[0].str.c_str(), false) == SI_OK);
+            }));
+
+    env->declareVar("Ini", std::move(ini), true);
+}
+
+void load_std_plain(std::shared_ptr<runtime::envirment::Environment> env)
+{
+    if (!env)
+    {
+        return;
+    }
+
+    RuntimeVal plain = RuntimeVal::Object();
+
+    auto parseText = [](const RuntimeVal& text) -> RuntimeVal
+    {
+        if (text.type != RuntimeVal::Type::String)
+        {
+            return RuntimeVal::Null();
+        }
+
+        try
+        {
+            plain::Document document =
+                plain::Document::parse(text.str);
+
+            RuntimeVal result = RuntimeVal::Object();
+            result.properties["ok"] =
+                std::make_unique<RuntimeVal>(RuntimeVal::Boolean(true));
+            result.properties["text"] =
+                std::make_unique<RuntimeVal>(
+                    RuntimeVal::String(document.to_string()));
+            result.properties["json"] =
+                std::make_unique<RuntimeVal>(
+                    RuntimeVal::String(document.to_json()));
+            result.properties["error"] =
+                std::make_unique<RuntimeVal>(RuntimeVal::String(""));
+            return result;
+        }
+        catch (const plain::ParseError& error)
+        {
+            RuntimeVal result = RuntimeVal::Object();
+            result.properties["ok"] =
+                std::make_unique<RuntimeVal>(RuntimeVal::Boolean(false));
+            result.properties["text"] =
+                std::make_unique<RuntimeVal>(RuntimeVal::String(""));
+            result.properties["json"] =
+                std::make_unique<RuntimeVal>(RuntimeVal::String(""));
+            result.properties["error"] =
+                std::make_unique<RuntimeVal>(
+                    RuntimeVal::String(error.what()));
+            result.properties["line"] =
+                std::make_unique<RuntimeVal>(
+                    RuntimeVal::Number(static_cast<float>(error.line)));
+            result.properties["column"] =
+                std::make_unique<RuntimeVal>(
+                    RuntimeVal::Number(static_cast<float>(error.column)));
+            return result;
+        }
+    };
+
+    plain.properties["parse"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [parseText](const std::vector<RuntimeVal>& args,
+                        std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                return args.empty()
+                           ? RuntimeVal::Null()
+                           : parseText(args[0]);
+            }));
+
+    plain.properties["toJson"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.empty() || args[0].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+                try
+                {
+                    return RuntimeVal::String(
+                        plain::Document::parse(args[0].str).to_json());
+                }
+                catch (const plain::ParseError&)
+                {
+                    return RuntimeVal::Null();
+                }
+            }));
+
+    plain.properties["get"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 2 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                try
+                {
+                    plain::Document document =
+                        plain::Document::parse(args[0].str);
+                    const plain::Node* node =
+                        document.find(args[1].str);
+                    if (!node)
+                    {
+                        return RuntimeVal::Null();
+                    }
+
+                    switch (node->kind)
+                    {
+                    case plain::Node::Kind::Null:
+                        return RuntimeVal::Null();
+                    case plain::Node::Kind::Bool:
+                        return RuntimeVal::Boolean(
+                            node->as_bool().value_or(false));
+                    case plain::Node::Kind::Number:
+                        if (auto integer = node->as_int())
+                        {
+                            return RuntimeVal::Number(
+                                static_cast<float>(*integer));
+                        }
+                        if (auto floating = node->as_double())
+                        {
+                            return RuntimeVal::Number(
+                                static_cast<float>(*floating));
+                        }
+                        return RuntimeVal::Null();
+                    case plain::Node::Kind::String:
+                        return RuntimeVal::String(node->text());
+                    case plain::Node::Kind::Object:
+                    case plain::Node::Kind::Array:
+                    {
+                        std::string json;
+                        node->to_json(json);
+                        return RuntimeVal::String(json);
+                    }
+                    }
+                }
+                catch (const plain::ParseError&)
+                {
+                    return RuntimeVal::Null();
+                }
+                catch (const std::invalid_argument&)
+                {
+                    return RuntimeVal::Null();
+                }
+                return RuntimeVal::Null();
+            }));
+
+    plain.properties["set"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 3 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                try
+                {
+                    plain::Document document =
+                        plain::Document::parse(args[0].str);
+                    const RuntimeVal& value = args[2];
+                    if (value.type == RuntimeVal::Type::String)
+                    {
+                        document.set(args[1].str, value.str);
+                    }
+                    else if (value.type == RuntimeVal::Type::Boolean)
+                    {
+                        document.set(args[1].str, value.bvalue);
+                    }
+                    else if (value.type == RuntimeVal::Type::Number)
+                    {
+                        document.set(args[1].str, value.number);
+                    }
+                    else
+                    {
+                        document.set(args[1].str, nullptr);
+                    }
+                    return RuntimeVal::String(document.to_string());
+                }
+                catch (const plain::ParseError&)
+                {
+                    return RuntimeVal::Null();
+                }
+                catch (const std::exception&)
+                {
+                    return RuntimeVal::Null();
+                }
+            }));
+
+    plain.properties["remove"] = std::make_unique<RuntimeVal>(
+        RuntimeVal::NativeFN(
+            [](const std::vector<RuntimeVal>& args,
+               std::shared_ptr<runtime::envirment::Environment>) -> RuntimeVal
+            {
+                if (args.size() < 2 ||
+                    args[0].type != RuntimeVal::Type::String ||
+                    args[1].type != RuntimeVal::Type::String)
+                {
+                    return RuntimeVal::Null();
+                }
+
+                try
+                {
+                    plain::Document document =
+                        plain::Document::parse(args[0].str);
+                    if (!document.remove(args[1].str))
+                    {
+                        return RuntimeVal::String(document.to_string());
+                    }
+                    return RuntimeVal::String(document.to_string());
+                }
+                catch (const plain::ParseError&)
+                {
+                    return RuntimeVal::Null();
+                }
+            }));
+
+    env->declareVar("Plain", std::move(plain), true);
 }
