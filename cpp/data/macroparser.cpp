@@ -752,8 +752,11 @@ bool MacroParser::tryExpandFunctionCall(
 
             if (k > namedCount)
             {
-                rawJoined += ",";
-                expandedJoined += ",";
+                bool preserveSpace = !args[k].empty() &&
+                    std::isspace(
+                        static_cast<unsigned char>(args[k].front()));
+                rawJoined += preserveSpace ? ", " : ",";
+                expandedJoined += preserveSpace ? ", " : ",";
             }
 
             rawJoined += rawTrimmed;
