@@ -1,5 +1,6 @@
 #include "data/macroparser.hpp"
 #include <cassert>
+#include <cstdlib>
 #include <iostream>
 #include <string.h>
 
@@ -45,6 +46,7 @@ int testcounter = 0;
         else                                                            \
         {                                                               \
             PRINT("[FAIL]");                                            \
+            std::abort();                                               \
         }                                                               \
                                                                         \
         assert(strcmp(result.c_str(), expected) == 0);                  \

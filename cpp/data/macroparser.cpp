@@ -843,16 +843,22 @@ std::string MacroParser::expandText(const std::string &text,
 
             expanding.insert(ident);
             std::string expansion = expandText(macro.body, expanding);
+            expanding.erase(ident);
 
             if (expansion != ident)
             {
-                out += expandText(expansion + text.substr(i), expanding);
-                expanding.erase(ident);
+                if (expansion.find(ident) != std::string::npos)
+                {
+                    out += expansion;
+                }
+                else
+                {
+                    out += expandText(expansion + text.substr(i), expanding);
+                }
                 return out;
             }
 
             out += expansion;
-            expanding.erase(ident);
         }
         else
         {
@@ -964,16 +970,23 @@ MacroParser::expandTextForIf(const std::string &text,
 
             expanding.insert(ident);
             std::string expansion = expandTextForIf(macro.body, expanding);
+            expanding.erase(ident);
 
             if (expansion != ident)
             {
-                out += expandTextForIf(expansion + text.substr(i), expanding);
-                expanding.erase(ident);
+                if (expansion.find(ident) != std::string::npos)
+                {
+                    out += expansion;
+                }
+                else
+                {
+                    out += expandTextForIf(
+                        expansion + text.substr(i), expanding);
+                }
                 return out;
             }
 
             out += expansion;
-            expanding.erase(ident);
         }
         else
         {
