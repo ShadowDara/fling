@@ -216,7 +216,7 @@ class MacroParser
     // 'expandedValues' die bereits rekursiv makroexpandierten
     // Argumentwerte - beide parallel zu 'params' indiziert.
     std::string
-    substituteParams(const std::string &body,
+    substituteParams(std::string body,
                      const std::vector<std::string> &params,
                      const std::vector<std::string> &rawValues,
                      const std::vector<std::string> &expandedValues);

@@ -1,12 +1,12 @@
-#include <fstream>
 #include "macroparser.hpp"
+#include <fstream>
 
 // #define D(msg) std::cout << msg << "\n";
 #define D(msg) //
 
 using namespace MacroParserUtils;
 
-int MacroParser::evaluateIf(const std::string &expr)
+int MacroParser::evaluateIf(const std::string& expr)
 {
     // Statt einer eigenen inneren Parser-Klasse: der gesamte Zustand
     // (aktuelle Position 'pos' im Ausdruck 's') wird von einer Reihe
@@ -15,16 +15,18 @@ int MacroParser::evaluateIf(const std::string &expr)
     // schon vor ihrer eigenen Definition aufrufen können) und danach
     // der Reihe nach mit ihrer eigentlichen Implementierung belegt.
 
-    const std::string &s = expr;
+    const std::string& s = expr;
     size_t pos = 0;
 
     auto skipSpaces = [&]()
     {
         while (pos < s.size() && std::isspace((unsigned char)s[pos]))
+        {
             pos++;
+        }
     };
 
-    auto match = [&](const std::string &token) -> bool
+    auto match = [&](const std::string& token) -> bool
     {
         skipSpaces();
 
@@ -41,7 +43,7 @@ int MacroParser::evaluateIf(const std::string &expr)
     // stellt sicher, dass direkt danach kein weiteres Identifier-Zeichen
     // folgt (sonst würde z.B. "definedFoo" fälschlich als "defined" +
     // "Foo" erkannt).
-    auto matchKeyword = [&](const std::string &token) -> bool
+    auto matchKeyword = [&](const std::string& token) -> bool
     {
         skipSpaces();
 
@@ -49,8 +51,7 @@ int MacroParser::evaluateIf(const std::string &expr)
         {
             size_t after = pos + token.size();
 
-            if (after >= s.size() ||
-                !(std::isalnum((unsigned char)s[after]) || s[after] == '_'))
+            if (after >= s.size() || !(std::isalnum((unsigned char)s[after]) || s[after] == '_'))
             {
                 pos = after;
                 return true;
@@ -66,8 +67,7 @@ int MacroParser::evaluateIf(const std::string &expr)
 
         std::string id;
 
-        while (pos < s.size() &&
-               (std::isalnum((unsigned char)s[pos]) || s[pos] == '_'))
+        while (pos < s.size() && (std::isalnum((unsigned char)s[pos]) || s[pos] == '_'))
         {
             id += s[pos++];
         }
@@ -93,6 +93,7 @@ int MacroParser::evaluateIf(const std::string &expr)
     std::function<long long()> parseLogicalAnd;
     std::function<long long()> parseEquality;
     std::function<long long()> parseRelational;
+    std::function<long long()> parseShift;
     std::function<long long()> parseAdditive;
     std::function<long long()> parseMultiply;
     std::function<long long()> parseUnary;
@@ -107,7 +108,9 @@ int MacroParser::evaluateIf(const std::string &expr)
             long long value = parseLogicalOr();
 
             if (!match(")"))
+            {
                 throw std::runtime_error("Expected ')'");
+            }
 
             return value;
         }
@@ -125,7 +128,9 @@ int MacroParser::evaluateIf(const std::string &expr)
                 std::string name = parseIdentifier();
 
                 if (!match(")"))
+                {
                     throw std::runtime_error("Expected ')' after defined");
+                }
 
                 return macros.contains(name);
             }
@@ -151,7 +156,9 @@ int MacroParser::evaluateIf(const std::string &expr)
         std::string id = parseIdentifier();
 
         if (!id.empty())
+        {
             return 0;
+        }
 
         throw std::runtime_error("Unexpected token");
     };
@@ -159,13 +166,19 @@ int MacroParser::evaluateIf(const std::string &expr)
     parseUnary = [&]() -> long long
     {
         if (match("!"))
+        {
             return !parseUnary();
+        }
 
         if (match("-"))
+        {
             return -parseUnary();
+        }
 
         if (match("+"))
+        {
             return parseUnary();
+        }
 
         return parsePrimary();
     };
@@ -177,16 +190,24 @@ int MacroParser::evaluateIf(const std::string &expr)
         while (true)
         {
             if (match("*"))
+            {
                 lhs *= parseUnary();
+            }
 
             else if (match("/"))
+            {
                 lhs /= parseUnary();
+            }
 
             else if (match("%"))
+            {
                 lhs %= parseUnary();
+            }
 
             else
+            {
                 break;
+            }
         }
 
         return lhs;
@@ -199,38 +220,76 @@ int MacroParser::evaluateIf(const std::string &expr)
         while (true)
         {
             if (match("+"))
+            {
                 lhs += parseMultiply();
+            }
 
             else if (match("-"))
+            {
                 lhs -= parseMultiply();
+            }
 
             else
+            {
                 break;
+            }
         }
 
         return lhs;
     };
 
-    parseRelational = [&]() -> long long
+    parseShift = [&]() -> long long
     {
         long long lhs = parseAdditive();
 
         while (true)
         {
+            if (match("<<"))
+            {
+                lhs <<= parseAdditive();
+            }
+            else if (match(">>"))
+            {
+                lhs >>= parseAdditive();
+            }
+            else
+            {
+                break;
+            }
+        }
+        return lhs;
+    };
+
+    parseRelational = [&]() -> long long
+    {
+        long long lhs = parseShift();
+
+        while (true)
+        {
             if (match("<="))
-                lhs = lhs <= parseAdditive();
+            {
+                lhs = lhs <= parseShift();
+            }
 
             else if (match(">="))
-                lhs = lhs >= parseAdditive();
+            {
+                lhs = lhs >= parseShift();
+            }
 
             else if (match("<"))
-                lhs = lhs < parseAdditive();
+            {
+                lhs = lhs < parseShift();
+            }
 
             else if (match(">"))
-                lhs = lhs > parseAdditive();
+            {
+                lhs = lhs > parseShift();
+            }
 
             else
+            {
                 break;
+            }
         }
 
         return lhs;
@@ -243,13 +302,19 @@ int MacroParser::evaluateIf(const std::string &expr)
         while (true)
         {
             if (match("=="))
+            {
                 lhs = lhs == parseRelational();
+            }
 
             else if (match("!="))
+            {
                 lhs = lhs != parseRelational();
+            }
 
             else
+            {
                 break;
+            }
         }
 
         return lhs;
@@ -287,7 +352,9 @@ int MacroParser::evaluateIf(const std::string &expr)
         skipSpaces();
 
         if (pos != s.size())
+        {
             throw std::runtime_error("Unexpected token in #if expression");
+        }
 
         return value != 0;
     }
@@ -299,7 +366,7 @@ int MacroParser::evaluateIf(const std::string &expr)
 
 // Wandelt ein rohes Makroargument in die quotierte, escapte Form um, die
 // der '#'-Stringize-Operator produziert.
-std::string MacroParser::stringizeArg(const std::string &raw)
+std::string MacroParser::stringizeArg(const std::string& raw)
 {
     std::string trimmed = StringUtils::trim(raw);
 
@@ -313,7 +380,9 @@ std::string MacroParser::stringizeArg(const std::string &raw)
         if (std::isspace((unsigned char)c))
         {
             if (!lastWasSpace)
+            {
                 collapsed += ' ';
+            }
 
             lastWasSpace = true;
         }
@@ -331,7 +400,9 @@ std::string MacroParser::stringizeArg(const std::string &raw)
     for (char c : collapsed)
     {
         if (c == '"')
+        {
             escaped += '\\';
+        }
 
         escaped += c;
     }
@@ -361,12 +432,140 @@ namespace
     };
 } // namespace
 
-std::string
-MacroParser::substituteParams(const std::string &body,
-                              const std::vector<std::string> &params,
-                              const std::vector<std::string> &rawValues,
-                              const std::vector<std::string> &expandedValues)
+std::string MacroParser::substituteParams(std::string body, const std::vector<std::string>& params,
+                                          const std::vector<std::string>& rawValues,
+                                          const std::vector<std::string>& expandedValues)
 {
+    std::string effectiveBody = body;
+
+    int vaIndex = -1;
+    for (size_t k = 0; k < params.size(); ++k)
+    {
+        if (params[k] == "__VA_ARGS__")
+        {
+            vaIndex = static_cast<int>(k);
+            break;
+        }
+    }
+
+    if (vaIndex >= 0 && StringUtils::trim(rawValues[vaIndex]).empty())
+    {
+        const std::string optPrefix = "__VA_OPT__(";
+        size_t optPos = 0;
+        while ((optPos = effectiveBody.find(optPrefix, optPos)) != std::string::npos)
+        {
+            size_t contentStart = optPos + optPrefix.size();
+            size_t pos = contentStart;
+            int depth = 1;
+            while (pos < effectiveBody.size() && depth > 0)
+            {
+                if (effectiveBody[pos] == '(')
+                {
+                    ++depth;
+                }
+                else if (effectiveBody[pos] == ')')
+                {
+                    --depth;
+                }
+                ++pos;
+            }
+
+            if (depth == 0)
+            {
+                effectiveBody.erase(optPos, pos - optPos);
+            }
+            else
+            {
+                ++optPos;
+            }
+        }
+
+        const std::string patterns[] = {", ##__VA_ARGS__", ",##__VA_ARGS__"};
+        for (const std::string& pattern : patterns)
+        {
+            size_t pos;
+            while ((pos = effectiveBody.find(pattern)) != std::string::npos)
+            {
+                effectiveBody.erase(pos, pattern.size());
+            }
+        }
+
+        const std::string standalone = "##__VA_ARGS__";
+        size_t pos;
+        while ((pos = effectiveBody.find(standalone)) != std::string::npos)
+        {
+            effectiveBody.erase(pos, standalone.size());
+        }
+
+        while ((pos = effectiveBody.find("__VA_ARGS__")) != std::string::npos)
+        {
+            effectiveBody.erase(pos, sizeof("__VA_ARGS__") - 1);
+        }
+
+        std::string collapsedBody;
+        bool inString = false;
+        bool previousWasSpace = false;
+        for (size_t index = 0; index < effectiveBody.size(); ++index)
+        {
+            char ch = effectiveBody[index];
+            if (ch == '"' && (index == 0 || effectiveBody[index - 1] != '\\'))
+            {
+                inString = !inString;
+                collapsedBody += ch;
+                previousWasSpace = false;
+                continue;
+            }
+            if (!inString && std::isspace(static_cast<unsigned char>(ch)))
+            {
+                if (!previousWasSpace)
+                {
+                    collapsedBody += ' ';
+                    previousWasSpace = true;
+                }
+                continue;
+            }
+            collapsedBody += ch;
+            previousWasSpace = false;
+        }
+        effectiveBody = std::move(collapsedBody);
+    }
+    else if (vaIndex >= 0)
+    {
+        const std::string optPrefix = "__VA_OPT__(";
+        size_t optPos = 0;
+        while ((optPos = effectiveBody.find(optPrefix, optPos)) != std::string::npos)
+        {
+            size_t contentStart = optPos + optPrefix.size();
+            size_t pos = contentStart;
+            int depth = 1;
+            while (pos < effectiveBody.size() && depth > 0)
+            {
+                if (effectiveBody[pos] == '(')
+                {
+                    ++depth;
+                }
+                else if (effectiveBody[pos] == ')')
+                {
+                    --depth;
+                }
+                ++pos;
+            }
+
+            if (depth == 0)
+            {
+                std::string content = effectiveBody.substr(contentStart, pos - contentStart - 1);
+                effectiveBody.replace(optPos, pos - optPos, content);
+                optPos += content.size();
+            }
+            else
+            {
+                ++optPos;
+            }
+        }
+    }
+
+    body = effectiveBody;
+
     //------------------------------------------------------------
     // 1) Tokenisieren
     //------------------------------------------------------------
@@ -387,15 +586,18 @@ MacroParser::substituteParams(const std::string &body,
             while (i < body.size() && body[i] != quote)
             {
                 if (body[i] == '\\' && i + 1 < body.size())
+                {
                     i++;
+                }
                 i++;
             }
 
             if (i < body.size())
+            {
                 i++;
+            }
 
-            tokens.push_back(
-                {SubstTokKind::Str, body.substr(start, i - start)});
+            tokens.push_back({SubstTokKind::Str, body.substr(start, i - start)});
             continue;
         }
 
@@ -418,34 +620,38 @@ MacroParser::substituteParams(const std::string &body,
             size_t start = i;
 
             while (i < body.size() && isIdentifierChar(body[i]))
+            {
                 i++;
+            }
 
-            tokens.push_back(
-                {SubstTokKind::Ident, body.substr(start, i - start)});
+            tokens.push_back({SubstTokKind::Ident, body.substr(start, i - start)});
             continue;
         }
 
         size_t start = i;
 
-        while (i < body.size() && body[i] != '"' && body[i] != '\'' &&
-               body[i] != '#' && !isIdentifierChar(body[i]) &&
-               body.compare(i, 2, "##") != 0)
+        while (i < body.size() && body[i] != '"' && body[i] != '\'' && body[i] != '#' &&
+               !isIdentifierChar(body[i]) && body.compare(i, 2, "##") != 0)
         {
             i++;
         }
 
         if (i == start)
+        {
             i++; // Sicherheitsnetz, damit die Schleife immer voranschreitet
+        }
 
         tokens.push_back({SubstTokKind::Text, body.substr(start, i - start)});
     }
 
-    auto findParamIndex = [&](const std::string &name) -> int
+    auto findParamIndex = [&](const std::string& name) -> int
     {
         for (size_t k = 0; k < params.size(); k++)
         {
             if (params[k] == name)
+            {
                 return (int)k;
+            }
         }
 
         return -1;
@@ -463,7 +669,9 @@ MacroParser::substituteParams(const std::string &body,
 
             if (nxt < tokens.size() && tokens[nxt].kind == SubstTokKind::Text &&
                 StringUtils::trim(tokens[nxt].text).empty())
+            {
                 nxt++;
+            }
 
             if (nxt < tokens.size() && tokens[nxt].kind == SubstTokKind::Ident)
             {
@@ -471,11 +679,9 @@ MacroParser::substituteParams(const std::string &body,
 
                 if (pi >= 0)
                 {
-                    SubstTok merged{SubstTokKind::Str,
-                                    stringizeArg(rawValues[pi])};
+                    SubstTok merged{SubstTokKind::Str, stringizeArg(rawValues[pi])};
 
-                    tokens.erase(tokens.begin() + idx,
-                                 tokens.begin() + nxt + 1);
+                    tokens.erase(tokens.begin() + idx, tokens.begin() + nxt + 1);
                     tokens.insert(tokens.begin() + idx, merged);
                     continue; // an gleicher Stelle erneut prüfen
                 }
@@ -500,32 +706,36 @@ MacroParser::substituteParams(const std::string &body,
 
             if (li >= 0 && tokens[li].kind == SubstTokKind::Text &&
                 StringUtils::trim(tokens[li].text).empty())
+            {
                 li--;
+            }
 
             long ri = (long)idx + 1;
 
-            if (ri < (long)tokens.size() &&
-                tokens[ri].kind == SubstTokKind::Text &&
+            if (ri < (long)tokens.size() && tokens[ri].kind == SubstTokKind::Text &&
                 StringUtils::trim(tokens[ri].text).empty())
+            {
                 ri++;
+            }
 
             if (li >= 0 && ri < (long)tokens.size())
             {
-                auto rawTextOf = [&](const SubstTok &t) -> std::string
+                auto rawTextOf = [&](const SubstTok& t) -> std::string
                 {
                     if (t.kind == SubstTokKind::Ident)
                     {
                         int pi = findParamIndex(t.text);
 
                         if (pi >= 0)
+                        {
                             return rawValues[pi];
+                        }
                     }
 
                     return t.text;
                 };
 
-                std::string merged =
-                    rawTextOf(tokens[li]) + rawTextOf(tokens[ri]);
+                std::string merged = rawTextOf(tokens[li]) + rawTextOf(tokens[ri]);
 
                 bool allIdentChars = !merged.empty();
 
@@ -538,15 +748,13 @@ MacroParser::substituteParams(const std::string &body,
                     }
                 }
 
-                SubstTok mergedTok{allIdentChars ? SubstTokKind::Ident
-                                                 : SubstTokKind::Text,
+                SubstTok mergedTok{allIdentChars ? SubstTokKind::Ident : SubstTokKind::Text,
                                    merged};
 
                 tokens.erase(tokens.begin() + li, tokens.begin() + ri + 1);
                 tokens.insert(tokens.begin() + li, mergedTok);
 
-                idx = (size_t)
-                    li; // ggf. verkettete "##" ab hier weiterverarbeiten
+                idx = (size_t)li; // ggf. verkettete "##" ab hier weiterverarbeiten
                 continue;
             }
         }
@@ -563,7 +771,7 @@ MacroParser::substituteParams(const std::string &body,
 
     for (size_t tokenIndex = 0; tokenIndex < tokens.size(); ++tokenIndex)
     {
-        auto &t = tokens[tokenIndex];
+        auto& t = tokens[tokenIndex];
 
         if (t.kind == SubstTokKind::Ident)
         {
@@ -575,13 +783,11 @@ MacroParser::substituteParams(const std::string &body,
 
                 if (tokenIndex + 1 < tokens.size())
                 {
-                    const SubstTok &next = tokens[tokenIndex + 1];
-                    if (next.kind == SubstTokKind::Text &&
-                        !next.text.empty() &&
-                        next.text.front() == '-' &&
-                        (out.empty() ||
-                         !std::isspace(
-                             static_cast<unsigned char>(out.back()))))
+                    const SubstTok& next = tokens[tokenIndex + 1];
+                    if (next.kind == SubstTokKind::Text && !next.text.empty() &&
+                        (next.text.front() == '+' || next.text.front() == '-') &&
+                        next.text.compare(0, 2, "++") != 0 && next.text.compare(0, 2, "--") != 0 &&
+                        (out.empty() || !std::isspace(static_cast<unsigned char>(out.back()))))
                     {
                         out += ' ';
                     }
@@ -607,15 +813,17 @@ MacroParser::substituteParams(const std::string &body,
 // das Ergebnis an 'out' an. 'i' wird immer korrekt hinter den kompletten
 // verarbeiteten Text gesetzt (egal ob expandiert wurde oder nicht), damit
 // nie Text verloren geht.
-bool MacroParser::tryExpandFunctionCall(
-    const std::string &text, size_t identStart, size_t identEnd,
-    const std::string &name, const Macro &macro,
-    std::unordered_set<std::string> &expanding, std::string &out, size_t &i)
+bool MacroParser::tryExpandFunctionCall(const std::string& text, size_t identStart, size_t identEnd,
+                                        const std::string& name, const Macro& macro,
+                                        std::unordered_set<std::string>& expanding,
+                                        std::string& out, size_t& i)
 {
     size_t look = identEnd;
 
     while (look < text.size() && std::isspace((unsigned char)text[look]))
+    {
         look++;
+    }
 
     if (look >= text.size() || text[look] != '(')
     {
@@ -673,7 +881,9 @@ bool MacroParser::tryExpandFunctionCall(
             depth--;
 
             if (depth > 0)
+            {
                 current += c;
+            }
 
             p++;
             continue;
@@ -699,11 +909,12 @@ bool MacroParser::tryExpandFunctionCall(
         return true;
     }
 
-    bool callHasNoArgsAtAll =
-        args.empty() && StringUtils::trim(current).empty();
+    bool callHasNoArgsAtAll = args.empty() && StringUtils::trim(current).empty();
 
     if (!(macro.parameters.empty() && callHasNoArgsAtAll))
+    {
         args.push_back(current);
+    }
 
     bool arityOk = macro.variadic ? args.size() >= macro.parameters.size()
                                   : args.size() == macro.parameters.size();
@@ -752,9 +963,8 @@ bool MacroParser::tryExpandFunctionCall(
 
             if (k > namedCount)
             {
-                bool preserveSpace = !args[k].empty() &&
-                    std::isspace(
-                        static_cast<unsigned char>(args[k].front()));
+                bool preserveSpace =
+                    !args[k].empty() && std::isspace(static_cast<unsigned char>(args[k].front()));
                 rawJoined += preserveSpace ? ", " : ",";
                 expandedJoined += preserveSpace ? ", " : ",";
             }
@@ -774,20 +984,33 @@ bool MacroParser::tryExpandFunctionCall(
     // korrekt terminierend.
     expanding.insert(name);
 
-    std::string substituted =
-        substituteParams(macro.body, params, rawValues, expandedValues);
+    std::string substituted = substituteParams(macro.body, params, rawValues, expandedValues);
     std::string expanded = expandText(substituted, expanding);
 
     expanding.erase(name);
 
-    out += expanded;
+    if (!expanded.empty())
+    {
+        std::string rest = text.substr(p);
+        if (!rest.empty() && std::isalnum(static_cast<unsigned char>(expanded.back())) &&
+            (rest.front() == '+' || rest.front() == '-') && rest.compare(0, 2, "++") != 0 &&
+            rest.compare(0, 2, "--") != 0)
+        {
+            out += expanded;
+            out += ' ';
+        }
+        else
+        {
+            out += expanded;
+        }
+    }
     i = p;
 
     return true;
 }
 
-std::string MacroParser::expandText(const std::string &text,
-                                    std::unordered_set<std::string> &expanding)
+std::string MacroParser::expandText(const std::string& text,
+                                    std::unordered_set<std::string>& expanding)
 {
     std::string out;
 
@@ -805,12 +1028,16 @@ std::string MacroParser::expandText(const std::string &text,
             while (i < text.size() && text[i] != '"')
             {
                 if (text[i] == '\\' && i + 1 < text.size())
+                {
                     i++;
+                }
                 i++;
             }
 
             if (i < text.size())
+            {
                 i++;
+            }
 
             out += text.substr(start, i - start);
             continue;
@@ -821,7 +1048,9 @@ std::string MacroParser::expandText(const std::string &text,
             size_t start = i;
 
             while (i < text.size() && isIdentifierChar(text[i]))
+            {
                 i++;
+            }
 
             std::string ident = text.substr(start, i - start);
 
@@ -833,12 +1062,11 @@ std::string MacroParser::expandText(const std::string &text,
                 continue;
             }
 
-            const Macro &macro = it->second;
+            const Macro& macro = it->second;
 
             if (macro.functionLike)
             {
-                tryExpandFunctionCall(text, start, i, ident, macro, expanding,
-                                      out, i);
+                tryExpandFunctionCall(text, start, i, ident, macro, expanding, out, i);
                 continue;
             }
 
@@ -875,7 +1103,15 @@ std::string MacroParser::expandText(const std::string &text,
                 }
                 else
                 {
-                    out += expandText(expansion + text.substr(i), expanding);
+                    std::string rest = text.substr(i);
+                    if (!expansion.empty() && !rest.empty() &&
+                        std::isalnum(static_cast<unsigned char>(expansion.back())) &&
+                        (rest.front() == '+' || rest.front() == '-') &&
+                        rest.compare(0, 2, "++") != 0 && rest.compare(0, 2, "--") != 0)
+                    {
+                        expansion += ' ';
+                    }
+                    out += expandText(expansion + rest, expanding);
                 }
                 return out;
             }
@@ -891,9 +1127,8 @@ std::string MacroParser::expandText(const std::string &text,
     return out;
 }
 
-std::string
-MacroParser::expandTextForIf(const std::string &text,
-                             std::unordered_set<std::string> &expanding)
+std::string MacroParser::expandTextForIf(const std::string& text,
+                                         std::unordered_set<std::string>& expanding)
 {
     std::string out;
     size_t i = 0;
@@ -905,7 +1140,9 @@ MacroParser::expandTextForIf(const std::string &text,
             size_t start = i;
 
             while (i < text.size() && isIdentifierChar(text[i]))
+            {
                 i++;
+            }
 
             std::string ident = text.substr(start, i - start);
 
@@ -915,9 +1152,10 @@ MacroParser::expandTextForIf(const std::string &text,
 
                 size_t look = i;
 
-                while (look < text.size() &&
-                       std::isspace((unsigned char)text[look]))
+                while (look < text.size() && std::isspace((unsigned char)text[look]))
+                {
                     look++;
+                }
 
                 if (look < text.size() && text[look] == '(')
                 {
@@ -928,15 +1166,18 @@ MacroParser::expandTextForIf(const std::string &text,
                     size_t p = idStart;
 
                     while (p < text.size() && isIdentifierChar(text[p]))
+                    {
                         p++;
+                    }
 
                     out += text.substr(idStart, p - idStart);
 
                     size_t look2 = p;
 
-                    while (look2 < text.size() &&
-                           std::isspace((unsigned char)text[look2]))
+                    while (look2 < text.size() && std::isspace((unsigned char)text[look2]))
+                    {
                         look2++;
+                    }
 
                     if (look2 < text.size() && text[look2] == ')')
                     {
@@ -957,7 +1198,9 @@ MacroParser::expandTextForIf(const std::string &text,
                     size_t p = idStart;
 
                     while (p < text.size() && isIdentifierChar(text[p]))
+                    {
                         p++;
+                    }
 
                     out += text.substr(idStart, p - idStart);
                     i = p;
@@ -974,12 +1217,11 @@ MacroParser::expandTextForIf(const std::string &text,
                 continue;
             }
 
-            const Macro &macro = it->second;
+            const Macro& macro = it->second;
 
             if (macro.functionLike)
             {
-                tryExpandFunctionCall(text, start, i, ident, macro, expanding,
-                                      out, i);
+                tryExpandFunctionCall(text, start, i, ident, macro, expanding, out, i);
                 continue;
             }
 
@@ -1002,8 +1244,15 @@ MacroParser::expandTextForIf(const std::string &text,
                 }
                 else
                 {
-                    out += expandTextForIf(
-                        expansion + text.substr(i), expanding);
+                    std::string rest = text.substr(i);
+                    if (!expansion.empty() && !rest.empty() &&
+                        std::isalnum(static_cast<unsigned char>(expansion.back())) &&
+                        (rest.front() == '+' || rest.front() == '-') &&
+                        rest.compare(0, 2, "++") != 0 && rest.compare(0, 2, "--") != 0)
+                    {
+                        expansion += ' ';
+                    }
+                    out += expandTextForIf(expansion + rest, expanding);
                 }
                 return out;
             }
@@ -1019,15 +1268,17 @@ MacroParser::expandTextForIf(const std::string &text,
     return out;
 }
 
-std::string MacroParser::expandMacro(const std::string &name,
-                                     std::unordered_set<std::string> &expanding)
+std::string MacroParser::expandMacro(const std::string& name,
+                                     std::unordered_set<std::string>& expanding)
 {
     if (expanding.contains(name))
+    {
         return name;
+    }
 
     expanding.insert(name);
 
-    const Macro &macro = macros.at(name);
+    const Macro& macro = macros.at(name);
 
     std::string result = expandText(macro.body, expanding);
 
@@ -1043,7 +1294,9 @@ bool MacroParser::isActive()
     while (!temp.empty())
     {
         if (!temp.top().active)
+        {
             return false;
+        }
 
         temp.pop();
     }
@@ -1057,7 +1310,7 @@ bool MacroParser::isIdentifierChar(char c)
 }
 
 // Parse these comments
-std::string MacroParser::parseSlashComments(const std::string &input)
+std::string MacroParser::parseSlashComments(const std::string& input)
 {
     std::string output;
 
@@ -1098,7 +1351,7 @@ std::string MacroParser::parseSlashComments(const std::string &input)
 }
 
 // Parse the /* */ comments
-std::string MacroParser::parseBlockComments(const std::string &input)
+std::string MacroParser::parseBlockComments(const std::string& input)
 {
     std::string output;
 
@@ -1146,7 +1399,7 @@ std::string MacroParser::parseBlockComments(const std::string &input)
 }
 
 // Parse all the Macros here
-std::string MacroParser::parse_macros(const std::string &input)
+std::string MacroParser::parse_macros(const std::string& input)
 {
     std::stringstream stream(parseBlockComments(input));
     std::string line;
@@ -1164,8 +1417,7 @@ std::string MacroParser::parse_macros(const std::string &input)
             {
                 pos += 7;
 
-                while (pos < line.size() &&
-                       std::isspace(static_cast<unsigned char>(line[pos])))
+                while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos])))
                 {
                     pos++;
                 }
@@ -1200,20 +1452,26 @@ std::string MacroParser::parse_macros(const std::string &input)
 
                     auto list = StringUtils::split(params, ',');
 
-                    for (auto &p : list)
+                    for (auto& p : list)
                     {
                         std::string trimmed = StringUtils::trim(p);
 
                         if (trimmed.empty())
+                        {
                             continue;
+                        }
 
                         // "..." als (letzter) Parameter markiert ein
                         // variadisches Makro; __VA_ARGS__ steht dann im
                         // Body für alle überzähligen Aufrufargumente.
                         if (trimmed == "...")
+                        {
                             macro.variadic = true;
+                        }
                         else
+                        {
                             macro.parameters.push_back(trimmed);
+                        }
                     }
                 }
                 else
@@ -1236,8 +1494,7 @@ std::string MacroParser::parse_macros(const std::string &input)
             {
                 pos += 6;
 
-                while (pos < line.size() &&
-                       std::isspace(static_cast<unsigned char>(line[pos])))
+                while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos])))
                 {
                     pos++;
                 }
@@ -1259,8 +1516,7 @@ std::string MacroParser::parse_macros(const std::string &input)
             // dem Takt und ein späteres #endif poppt den falschen Frame.
             pos += 6;
 
-            while (pos < line.size() &&
-                   std::isspace(static_cast<unsigned char>(line[pos])))
+            while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos])))
             {
                 pos++;
             }
@@ -1280,8 +1536,7 @@ std::string MacroParser::parse_macros(const std::string &input)
         {
             pos += 7;
 
-            while (pos < line.size() &&
-                   std::isspace(static_cast<unsigned char>(line[pos])))
+            while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos])))
             {
                 pos++;
             }
@@ -1323,11 +1578,37 @@ std::string MacroParser::parse_macros(const std::string &input)
         }
 
         // #else
+        else if (StringUtils::match_at(line, pos, "#elif"))
+        {
+            pos += 5;
+
+            if (!IfStack.empty())
+            {
+                IfState& state = IfStack.top();
+                bool hasActiveBranch = state.condition;
+                bool result = false;
+
+                if (state.parentActive && !hasActiveBranch)
+                {
+                    std::string expr = StringUtils::trim(line.substr(pos));
+                    std::unordered_set<std::string> expanding;
+                    expr = expandTextForIf(expr, expanding);
+                    result = evaluateIf(expr) != 0;
+                }
+
+                state.condition = hasActiveBranch || result;
+                state.active =
+                    state.parentActive && !hasActiveBranch && result;
+            }
+
+            continue;
+        }
+        // #else
         else if (StringUtils::match_at(line, pos, "#else"))
         {
             if (!IfStack.empty())
             {
-                IfState &state = IfStack.top();
+                IfState& state = IfStack.top();
 
                 state.active = state.parentActive && !state.condition;
             }
@@ -1355,8 +1636,7 @@ std::string MacroParser::parse_macros(const std::string &input)
             {
                 pos += 8; // hinter "#include"
 
-                while (pos < line.size() &&
-                       std::isspace(static_cast<unsigned char>(line[pos])))
+                while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos])))
                 {
                     pos++;
                 }
@@ -1402,33 +1682,36 @@ std::string MacroParser::parse_macros(const std::string &input)
                 output += "\n";
             }
 
+            std::unordered_set<std::string> expanding;
+            line = expandText(line, expanding);
             output += line;
         }
     }
 
-    // Danach Makros ersetzen (Objekt- UND funktionsähnliche Makros,
-    // rekursiv, in der Reihenfolge in der sie im Text vorkommen)
-    std::unordered_set<std::string> expanding;
-    output = expandText(output, expanding);
-
     return output;
 }
 
-void MacroParser::add_macro(const std::string &name, const Macro &macro)
+void MacroParser::add_macro(const std::string& name, const Macro& macro)
 {
     macros[name] = macro;
 }
 
-void MacroParser::remove_macro(const std::string &name) { macros.erase(name); }
+void MacroParser::remove_macro(const std::string& name)
+{
+    macros.erase(name);
+}
 
-bool MacroParser::contains_macro(const std::string &name)
+bool MacroParser::contains_macro(const std::string& name)
 {
     return macros.contains(name);
 }
 
-Macro MacroParser::get_macro(const std::string &name)
+Macro MacroParser::get_macro(const std::string& name)
 {
     return macros.at(name);
 }
 
-void MacroParser::clear_macros() { macros.clear(); }
+void MacroParser::clear_macros()
+{
+    macros.clear();
+}
