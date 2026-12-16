@@ -1,8 +1,11 @@
 //! Lexer for Fling, reproducing the *actual* behaviour of the C++ reference
-//! implementation described in `fling-language-spec.md` (section 2), including
-//! its quirks (no underscores in identifiers, no decimal points, no string
-//! escapes, single `&`/`|` are skipped with a warning, unknown characters
-//! abort tokenization entirely).
+//! implementation described in `fling-language-spec.md` (section 1):
+//! identifiers are `[A-Za-z_][A-Za-z0-9_]*` (ASCII only), numbers are plain
+//! digit sequences (no decimal point), strings support the escapes
+//! `\" \\ \n \r \t` (unknown escapes yield the character itself) and may span
+//! lines, `=<` / `=>` are accepted as aliases of `<=` / `>=`, a single `&` or
+//! `|` is reported and skipped, and any other unknown character is a
+//! `SyntaxError` in the interpreter.
 
 use std::fmt;
 
@@ -41,7 +44,7 @@ pub enum TokenKind {
 
     // Literals / identifiers
     Identifier(String),
-    Number(String), // digit-sequence only, no decimal point (spec 2.5)
+    Number(String), // digit-sequence only, no decimal point (spec 1)
     String(String),
 
     // Punctuation
@@ -64,6 +67,8 @@ pub enum TokenKind {
     Gt,       // >
     Le,       // <=
     Ge,       // >=
+    EqLt,     // =< (alias of <=)
+    EqGt,     // => (alias of >=)
     Plus,     // +
     Minus,    // -
     Star,     // *
@@ -111,6 +116,8 @@ impl fmt::Display for TokenKind {
             Gt => write!(f, "'>'"),
             Le => write!(f, "'<='"),
             Ge => write!(f, "'>='"),
+            EqLt => write!(f, "'=<'"),
+            EqGt => write!(f, "'=>'"),
             Plus => write!(f, "'+'"),
             Minus => write!(f, "'-'"),
             Star => write!(f, "'*'"),
@@ -149,8 +156,8 @@ pub struct LexResult {
     pub warnings: Vec<LexWarning>,
     /// Spans of `#...` and `//...` comments (for syntax highlighting).
     pub comments: Vec<Span>,
-    /// Set if an unrecognized character was hit (spec 2.6: the whole rest of
-    /// the source is discarded by the reference lexer at that point).
+    /// Set if an unrecognized character was hit (the reference lexer throws
+    /// a SyntaxError; tokenization stops here).
     pub fatal: Option<LexWarning>,
 }
 
@@ -207,10 +214,10 @@ pub fn tokenize(src: &str) -> LexResult {
             continue;
         }
 
-        // Identifiers / keywords: must start with alpha, ASCII only, no '_'.
-        if c.is_ascii_alphabetic() {
+        // Identifiers / keywords: `[A-Za-z_][A-Za-z0-9_]*`, ASCII only.
+        if c.is_ascii_alphabetic() || c == '_' {
             let mut s = String::new();
-            while i < chars.len() && chars[i].is_ascii_alphanumeric() {
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                 s.push(advance(&mut i, &mut line, &mut col, &chars));
             }
             let end_pos = Pos { line, col };
@@ -242,13 +249,25 @@ pub fn tokenize(src: &str) -> LexResult {
             continue;
         }
 
-        // Strings: "..." with NO escape handling. A `"` always ends the
-        // string immediately; unterminated strings run to EOF.
+        // Strings: "..." with the escapes \" \\ \n \r \t (any other escaped
+        // character yields the character itself). Line breaks inside a
+        // string are allowed. An unterminated string runs to end of file.
         if c == '"' {
             advance(&mut i, &mut line, &mut col, &chars); // consume opening quote
             let mut s = String::new();
             while i < chars.len() && chars[i] != '"' {
-                s.push(advance(&mut i, &mut line, &mut col, &chars));
+                let ch = advance(&mut i, &mut line, &mut col, &chars);
+                if ch == '\\' && i < chars.len() {
+                    let esc = advance(&mut i, &mut line, &mut col, &chars);
+                    s.push(match esc {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    });
+                } else {
+                    s.push(ch);
+                }
             }
             if i < chars.len() {
                 advance(&mut i, &mut line, &mut col, &chars); // consume closing quote
@@ -278,6 +297,8 @@ pub fn tokenize(src: &str) -> LexResult {
                 ('!', '=') => Some(TokenKind::NotEq),
                 ('<', '=') => Some(TokenKind::Le),
                 ('>', '=') => Some(TokenKind::Ge),
+                ('=', '<') => Some(TokenKind::EqLt),
+                ('=', '>') => Some(TokenKind::EqGt),
                 ('&', '&') => Some(TokenKind::AndAnd),
                 ('|', '|') => Some(TokenKind::OrOr),
                 ('+', '=') => Some(TokenKind::PlusEq),
@@ -332,8 +353,8 @@ pub fn tokenize(src: &str) -> LexResult {
             continue;
         }
 
-        // Single & or | (not doubled): reference lexer warns and *skips*
-        // the character silently, producing no token (spec 2.6).
+        // Single & or | (not doubled): reference lexer reports it and *skips*
+        // the character, producing no token (spec 1).
         if c == '&' || c == '|' {
             advance(&mut i, &mut line, &mut col, &chars);
             let end_pos = Pos { line, col };
@@ -346,17 +367,16 @@ pub fn tokenize(src: &str) -> LexResult {
             continue;
         }
 
-        // Unknown character: reference lexer discards the ENTIRE rest of the
-        // source at this point. We mirror that for diagnostic purposes but
-        // keep whatever tokens we already collected so the rest of the LSP
-        // can still do something useful with the prefix.
+        // Unknown character: the reference lexer throws a SyntaxError and
+        // nothing runs. We stop tokenizing here but keep the tokens collected
+        // so far, so the rest of the LSP can still work on the prefix.
         let end_pos = Pos {
             line,
             col: col + 1,
         };
         fatal = Some(LexWarning {
             message: format!(
-                "unrecognized character '{c}' in source; the reference interpreter discards the rest of the file at this point"
+                "unrecognized character '{c}' -- the interpreter aborts with a SyntaxError (identifiers are ASCII only)"
             ),
             span: Span::new(start_pos, end_pos),
         });

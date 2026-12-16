@@ -1,7 +1,9 @@
 use std::env;
 use std::fs;
 
-use fling_lsp::{analysis, diagnostics, diagnostics::Severity, lexer, parser};
+use std::path::Path;
+
+use fling_lsp::{analysis, diagnostics, diagnostics::Severity, imports::FsResolver, lexer, parser};
 
 fn main() {
     let path = env::args().nth(1).expect("usage: check <file.fling>");
@@ -16,22 +18,13 @@ fn main() {
         diags.push(diagnostics::Diag::error(f.span, f.message.clone()));
     }
 
-    let mut end = lexer::Pos::default();
-    let mut line = 0u32;
-    let mut col = 0u32;
-    for c in text.chars() {
-        if c == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += 1;
-        }
-    }
-    end.line = line;
-    end.col = col;
-    let file_span = lexer::Span::new(lexer::Pos::default(), end);
+    let file_span = fling_lsp::imports::whole_file_span(&text);
 
-    let a = analysis::analyze(&program, file_span);
+    // Like the server: file imports resolve against the working directory
+    // and the directory of the checked file.
+    let cwd = env::current_dir().ok().into_iter().collect();
+    let resolver = FsResolver::new(cwd, Some(Path::new(&path)), Vec::new());
+    let a = analysis::analyze_with(&program, file_span, &resolver);
     diags.extend(a.diags.clone());
 
     diags.sort_by_key(|d| (d.span.start.line, d.span.start.col));

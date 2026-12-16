@@ -1,72 +1,78 @@
 # fling-lsp
 
-Ein Language Server (LSP) für **Fling** in Rust, gebaut mit [`tower-lsp`](https://github.com/ebkalderon/tower-lsp) und `tokio`, auf Basis von `fling-language-spec.md`.
+Ein Language Server (LSP) für **Fling** in Rust, gebaut mit [`tower-lsp`](https://github.com/ebkalderon/tower-lsp) und `tokio`, auf Basis von `fling-language-spec.md` (Stand 0.2.0 der Sprache).
 
-Da der Referenz-Interpreter Fehler meist "leise" toleriert (still `Null` zurückgibt, kein Crash), macht dieser LSP eine **eigenständige statische Analyse**, die strenger ist als die Laufzeit — inklusive der in der Spezifikation dokumentierten Bugs (B1–B17), damit sie in Diagnostics/Hover sichtbar werden statt den Nutzer im Dunkeln zu lassen.
+Der Interpreter toleriert viele Fehler nur mit einer Meldung (undefinierte Variable, `const`-Zuweisung, ungültiges Zuweisungsziel → `null`). Dieser LSP macht deshalb eine **eigenständige statische Analyse**, die sie schon im Editor sichtbar macht.
 
 ## Aufbau
 
 ```
 src/
-  lexer.rs       Tokenizer (Spec §2) inkl. Quirks (kein '_', keine Escapes, kein Float, ...)
-  ast.rs         AST-Knoten (Spec §4), mit sauberen Feldnamen statt der C++-Tippfehler
-  parser.rs      Rekursiver Abstiegsparser (Spec §3) mit Fehlerrecovery statt exit(1)
+  lexer.rs       Tokenizer (Spec §1): Namen `[A-Za-z_][A-Za-z0-9_]*`, Strings mit Escapes
+                 (\" \\ \n \r \t) und Zeilenumbrüchen, `=<`/`=>` als Aliase, keine Dezimalliterale
+  ast.rs         AST-Knoten mit sauberen Feldnamen statt der C++-Tippfehler
+  parser.rs      Rekursiver Abstiegsparser (Spec §2) mit Fehlerrecovery, Tiefen-/Kettenlimit
   diagnostics.rs Gemeinsamer Diag-Typ (Severity, Code, Span)
-  analysis.rs    Scope-/Symboltabelle (Spec §6.2, inkl. Bug B8: if/else kein eigener Scope),
-                 alle semantischen Diagnostics, Typinferenz-Heuristik, Hover-Text für Operatoren
-  server.rs      tower-lsp `LanguageServer`-Implementierung (Diagnostics, Hover, Go-to-Definition,
-                 Find References, Completion, Document Symbols)
-  main.rs        Startet den Server über stdio
-  lib.rs         Re-exportiert alle Module (für Tests/Tools)
+  stdlib.rs      Beschreibung der `import("@...")`-Module und ihrer Namen/Member
+  imports.rs     Auflösung von `import("datei.fling")` (Workspace-Ordner, Ordner der Datei,
+                 offene Editor-Puffer; Zyklen werden erkannt)
+  analysis.rs    Scope-/Symboltabelle (if/else ohne eigenen Scope, while/Funktion mit),
+                 Import-Auflösung, semantische Diagnostics, Typinferenz-Heuristik, Operator-Hover
+  server.rs      tower-lsp `LanguageServer` (Diagnostics, Hover, Go-to-Definition, References,
+                 Completion, Document Symbols, Semantic Tokens)
+  main.rs        Startet den Server über stdio (Runtime mit großem Stack)
+tests/
+  language.rs    Regressionstests für die Sprachregeln (`cargo test`)
 examples/
-  check.rs       Kleines CLI-Tool: `cargo run --example check -- datei.fling` druckt alle
-                 Diagnostics ohne LSP-Client (praktisch zum Debuggen/Verifizieren)
+  check.rs       CLI: `cargo run --example check -- datei.fling` druckt alle Diagnostics
+  sample.fling   Beispieldatei mit absichtlichen Fehlern
 ```
 
-## Bauen & Ausführen
+## Bauen & Testen
 
 ```bash
-cargo build --release
-# Binary liegt danach unter target/release/fling-lsp
+cargo build --release     # Binary: target/release/fling-lsp
+cargo test
 ```
 
-Der Server kommuniziert über **stdio** (Standard-LSP-Transport) — er wird nicht direkt aufgerufen, sondern von einem Editor/Client gestartet.
+Der Server spricht **stdio** (Standard-LSP) und wird vom Editor gestartet.
 
-### Schnelltest ohne Editor
+## Features
 
-```bash
-cargo run --example check -- pfad/zur/datei.fling
-```
-gibt alle Diagnostics (Zeile:Spalte, Severity, Code, Nachricht) auf der Konsole aus.
+**Diagnostics**
 
-## Implementierte Features
+- Syntax: `let`/`const` ohne `;`, `const` ohne Wert, `else if`, `foo().bar` / `foo()[0]`,
+  Dezimalliterale (`3.14`), Kurzform `{ a }` ohne folgendes Komma, zu tiefe Verschachtelung,
+  unbekannte Zeichen (der Interpreter bricht dort mit `SyntaxError` ab). Ein `;` ist überall erlaubt.
+- Namen: undefinierte Variablen/Funktionen, Redeklaration im selben Scope (Laufzeitfehler),
+  Zuweisung an `const`, Zuweisung an `obj.x` / `a[0]`, Aufruf eines Nicht-Funktionswerts.
+- Operatoren (nur wenn die Typen sicher bekannt sind): `+` nur Zahl+Zahl oder String+String,
+  andere Arithmetik nur auf Zahlen, `<`/`>` auf Strings, `==` auf Arrays/Objekten (nie gleich),
+  `x % 0` (NaN), `x / 0` (0), `&&` und `||` gemischt ohne Klammern (gleicher Rang, links nach rechts).
+- Imports: `import("@std")` & Co. bringen `Math`, `List`, `Str`, … in den Scope; unbekannte
+  Module, falsche Argumente, fehlende Dateien und unbekannte Member (`Math.nope`) werden gemeldet.
+  Dateien werden relativ zu den Workspace-Ordnern bzw. zur aktuellen Datei gefunden.
+- Aufrufe mit falscher Argumentanzahl (Warnung).
 
-- **Diagnostics** (Spec §11.1): Syntaxfehler mit Zeile/Spalte, undeklarierte Variablen/Funktionen,
-  Redeklaration im selben Scope, Zuweisung an `const`, Zuweisung an Member/Index-Ausdrücke (B6),
-  fehlendes `;` nach `let`/`const`, überflüssiges `;` nach Ausdrucks-Statements (B14),
-  Aufrufverkettung `foo().bar` (B13), `else if` (ungültig laut Grammatik), String-Konkatenation
-  mit `+` (B3), Computed Object-Access (B4), `string[index]` (B5), Dezimalpunkt-Literale (B2),
-  falsche Argumentanzahl bei bekannten Funktionen (optionale Warnung).
-- **Hover**: Operator-Semantik für `%` (B1, vertauschte Operanden), `/` (B12, Division durch 0 → 0),
-  `+` (B3), Vergleichsoperatoren; für Identifier: Art (`let`/`const`/Parameter/Funktion/Global),
-  inferierter Typ (best effort), bekannte Objekt-Properties, implizite Return-Regel bei Funktionen.
-- **Go to Definition** / **Find References**: über die nachgebaute Scope-Kette (While-Bodies und
-  Funktionsaufrufe bekommen eigene Scopes, `if`/`else` **nicht** — Bug B8 wird korrekt reproduziert).
-- **Completion**: Keywords (`let const fn if else while`), globale Vordeklarationen
-  (`true false null print`), lokale Symbole entlang der Scope-Kette, `.length` und bekannte
-  Objekt-Property-Namen nach `.`.
-- **Document Symbols**: Übersicht aller `let`/`const`/`fn`-Deklarationen einer Datei.
+**Hover** – Operator-Semantik (`%`=fmod, `/`, `+`, Vergleiche, `&&`/`||`), Art und inferierter Typ
+von Namen, Parameter importierter Funktionen, Modul-Member, Herkunft eines Imports.
 
-## Nicht (bzw. noch nicht) implementiert
+**Go to Definition / References** – inklusive Sprung in importierte `.fling`-Dateien.
 
-- Formatter / Code Actions (Spec §11.6, §14 Phase 5) — als nächster Ausbauschritt vorgesehen
-  (z. B. automatisches Umschreiben von `else if` → `else { if ... }`, Entfernen von B14-Semikola).
-- Semantic Tokens / eigenes Syntax-Highlighting (§11.5) — viele Editoren bringen für C-ähnliche
-  Syntax bereits brauchbares TextMate-Highlighting mit, daher niedrigere Priorität.
+**Completion** – Keywords, Symbole der Scope-Kette (auch importierte), Member nach `.`
+(z. B. `Math.`), Modulnamen innerhalb von `import("`.
 
-## Editor-Anbindung (Beispiel: VS Code / beliebiger LSP-Client)
+**Document Symbols**, **Semantic Tokens**.
 
-Praktisch jeder Editor mit generischer LSP-Unterstützung (z. B. Neovim, Helix, VS Code via einer
-kleinen Extension oder `vscode-languageclient`) kann `target/release/fling-lsp` als Sprachserver
-für `*.fling`-Dateien registrieren; der Server erwartet Standard-stdio-JSON-RPC, keine
-Kommandozeilenargumente.
+## Hinweise
+
+- `import` löst Pfade im Interpreter relativ zum **Arbeitsverzeichnis** auf. Der LSP probiert die
+  Workspace-Ordner und dann den Ordner der Datei. Nach dem Speichern einer Datei werden alle
+  offenen Dokumente neu analysiert.
+- Konnte ein Import nicht aufgelöst werden, werden „undefiniert“-Meldungen zu Warnungen abgeschwächt.
+- `@std` lädt **nicht** `@base` (`println`); `panic`/`assert` brauchen aber `println`. `@std_json` lädt `@std`.
+
+## Nicht implementiert
+
+- Formatter / Code Actions (z. B. `else if` → `else { if ... }` umschreiben).
+- Spalten werden als Unicode-Zeichen gezählt, nicht als UTF-16 (nur bei Zeichen außerhalb der BMP relevant).

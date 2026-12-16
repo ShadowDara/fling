@@ -12,6 +12,8 @@ pub enum Stmt {
     If(IfStmt),
     While(WhileStmt),
     ExprStmt(ExprStmt),
+    /// A lone `;` (allowed anywhere, does nothing).
+    Empty(Span),
     /// A statement that failed to parse; kept so the rest of the file can
     /// still be analyzed. Carries the span of the skipped region.
     Error(Span),
@@ -25,6 +27,7 @@ impl Stmt {
             Stmt::If(s) => s.span,
             Stmt::While(s) => s.span,
             Stmt::ExprStmt(s) => s.span,
+            Stmt::Empty(s) => *s,
             Stmt::Error(s) => *s,
         }
     }
@@ -73,9 +76,6 @@ pub struct WhileStmt {
 pub struct ExprStmt {
     pub expr: Expr,
     pub span: Span,
-    /// True if a (spec-invalid) trailing ';' followed this expression
-    /// statement -- see spec 3.6 / bug B14.
-    pub trailing_semicolon: Option<Span>,
 }
 
 #[derive(Debug, Clone)]

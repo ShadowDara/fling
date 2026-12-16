@@ -1,0 +1,12 @@
+// license formatter for license manager
+
+import("@std")
+import("@std_file")
+import("@std_json")
+import("@std_toml")
+import("@std_yaml")
+import("@std_color")
+
+fn mainload(files) {
+    
+}

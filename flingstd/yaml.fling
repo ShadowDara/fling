@@ -1,0 +1,1814 @@
+// ===================================================================
+//  flingstd/yaml.fling  -  YAML-Parser fuer die Fling-Standardbibliothek
+// ===================================================================
+//
+//  Laden (der Parser nutzt Str, List, Dict und Type aus der std):
+//      import("@std")
+//      import("@std_yaml")            // eingebettet
+//      oder: import("flingstd/yaml.fling")
+//
+//  Danach steht das Modul  Yaml  zur Verfuegung (keine Ausgabe beim Laden).
+//  Unterstuetzt wird der uebliche Kern von YAML 1.2 (Core-Schema).
+//
+// -------------------------------------------------------------------
+//  Yaml.parse(text)             ein Dokument lesen (mehrere -> Fehler)
+//  Yaml.parseAll(text)          alle Dokumente lesen
+//  Yaml.parseWith(text, opts)   wie parse; opts = { chr: fn } (siehe unten)
+//  Yaml.parseAllWith(text, opts)
+//
+//  parse liefert ein Objekt:
+//    ok         true/false
+//    value      der Wert des Dokuments (null bei Fehler oder leerem Dokument)
+//    error      Fehlertext ("" wenn ok)
+//    errPos     Zeichenposition des Fehlers (0-basiert)
+//    errLine    Zeile des Fehlers (1-basiert)
+//    errCol     Spalte des Fehlers (1-basiert)
+//    undecoded  Anzahl Escapes, die nicht dekodiert werden konnten
+//    lossy      Anzahl Ganzzahlen > 2^24 (Fling rechnet mit float32!)
+//  parseAll liefert dasselbe, aber statt value:
+//    docs       List aller Dokumente,   count  Anzahl
+//
+//  Abbildung YAML -> Fling:
+//    Mapping                    Dict   (Schluessel immer als String, auch 1: x
+//                                       -> "1"; Reihenfolge bleibt erhalten)
+//    Sequence                   List   (verkettete Liste, [] ist null)
+//    null, ~, leerer Wert       null
+//    true / false               Boolean   (nur true/True/TRUE usw., nicht yes/on)
+//    Zahlen                     Zahl: 12, -3, 0x1F, 0o17, 1.5, .5, 1e3, .inf, .nan
+//    alles andere               String    (auch Datumsangaben wie 2001-12-14)
+//    "..." und '...'            immer String
+//
+//  Unterstuetzt:  Block-Mappings und -Sequences (auch Sequence auf Hoehe des
+//  Schluessels), Flow-Syntax [a, b] und {a: 1}, mehrzeilige Skalare, "..."
+//  mit Escapes, '...', Block-Skalare | und > mit +, - und Einrueckungszahl,
+//  Kommentare, mehrere Dokumente (--- und ...), Direktiven (%YAML wird
+//  ignoriert), Anker & und Aliase *, Merge-Keys <<, Tags (!!str, !!int,
+//  !!float, !!bool, !!null wirken; unbekannte Tags werden ignoriert).
+//
+//  Nicht unterstuetzt:  explizite Schluessel (? ...) und Collections als
+//  Schluessel, Tabulatoren zum Einruecken (laut Spec ohnehin verboten),
+//  benutzerdefinierte Tag-Handles (%TAG).  Doppelte Schluessel sind ein
+//  Fehler.
+//
+//  Zugriff:
+//    Yaml.get(doc, "server.ports.0")        Wert oder null; Zahlen indizieren Listen
+//    Yaml.getOr(doc, "server.port", 80)     Wert oder Ersatzwert
+//    Yaml.has(doc, "server.port")           gibt es den Pfad?
+//    (statt "a.b" geht auch eine List von Schluesseln: List.of(["a", "b.c"]))
+//    Yaml.toText(value)                     kompakte Ausgabe, z.B.
+//                                           {'a':1,'b':['x','y']}
+//
+//  Grenzen (bedingt durch Fling, nicht durch YAML):
+//  - Zahlen sind float32: Ganzzahlen ueber 16777216 verlieren Stellen
+//    (siehe lossy), Floats haben ca. 7 Dezimalstellen.
+//  - null und eine leere Liste ([]) sind beide null.
+//  - Strings sind Byte-Strings. Der Lexer kennt kein \u und es gibt kein
+//    chr() fuer Codes ausserhalb 32..126.  Escapes wie \uXXXX, \xNN, \e, \0
+//    werden deshalb nur fuer druckbares ASCII (und \t \n \r) dekodiert.
+//    Alles andere bleibt als Originaltext im String stehen und wird in
+//    undecoded gezaehlt.  Wer eine passende Funktion hat, uebergibt sie
+//    als  opts.chr  (Code -> String) an parseWith.
+//  - Rohe Nicht-ASCII-Bytes (UTF-8) werden unveraendert durchgereicht, aber
+//    nicht auf Gueltigkeit geprueft.
+//  - Geschwindigkeit: Der Interpreter kopiert Objekte bei jedem Lesen
+//    komplett, deshalb waechst die Laufzeit mit der Zahl der Eintraege
+//    einer Collection ueberlinear.  Fuer uebliche Konfigurationsdateien
+//    reicht das.
+
+import("@std")
+
+fn flingYamlModule() {
+    let result = null;
+
+    const TAB = Str.TAB;
+    const NL = Str.NL;
+    const CR = "\r";
+    const DIGITS = "0123456789";
+    const HEXLOW = "0123456789abcdef";
+    const HEXUP = "ABCDEF";
+
+    // inf und nan gibt es nicht als Literal: durch Ueberlauf erzeugen
+    const BIG = 1000000000;
+    const INF = BIG * BIG * BIG * BIG * BIG * BIG * BIG * BIG * BIG;
+    const NAN = INF - INF;
+
+    fn idx(s, c) {
+        let i = 0;
+        let p = 0 - 1;
+        while (i < s.length) && (p < 0) {
+            if s[i] == c { p = i }
+            i += 1
+        }
+        p
+    }
+
+    fn isDigit(c) { idx(DIGITS, c) >= 0 }
+
+    fn digitVal(c) {
+        let v = idx(HEXLOW, c);
+        let u = idx(HEXUP, c);
+        if u >= 0 { v = u + 10 }
+        v
+    }
+
+    fn pow10(n) {
+        let p = 1;
+        let k = 0;
+        while k < n {
+            p = p * 10
+            k += 1
+        }
+        p
+    }
+
+    fn mkDict(items) { { isDict: true, items: items } }
+
+    fn intDigits(v0) {
+        let v = v0;
+        let out = "";
+        let p = 1;
+        while p * 10 <= v {
+            p = p * 10
+        }
+        while p >= 1 {
+            let d = 0;
+            while v >= p {
+                v = v - p
+                d += 1
+            }
+            out = out + DIGITS[d]
+            p = p / 10
+        }
+        { digits: out, rest: v }
+    }
+
+    fn numText(x) {
+        let out = "";
+        if x != x {
+            out = "nan"
+        } else {
+            if x == INF {
+                out = "inf"
+            } else {
+                if x == 0 - INF {
+                    out = "-inf"
+                } else {
+                    if x < 0 {
+                        out = "-" + numText(0 - x)
+                    } else {
+                        if x == 0 {
+                            out = "0"
+                        } else {
+                            out = numPositive(x)
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn numPositive(x) {
+        let out = "";
+        let whole = intDigits(x);
+        if (x <= 16777216) && (whole.rest == 0) {
+            out = whole.digits
+        } else {
+            let e = 0;
+            let m = x;
+            while m >= 10 {
+                m = m / 10
+                e += 1
+            }
+            while m < 1 {
+                m = m * 10
+                e -= 1
+            }
+            let scaled = intDigits(m * 1000000 + 1 / 2);
+            let d = scaled.digits;
+            if d.length > 7 {
+                d = "1000000"
+                e += 1
+            }
+            while (d.length > 1) && (d[d.length - 1] == "0") {
+                d = Str.slice(d, 0, d.length - 1)
+            }
+            let n = d.length;
+            if (e >= 0) && (e <= 8) {
+                if n <= e + 1 {
+                    out = d + Str.repeat("0", e + 1 - n)
+                } else {
+                    out = Str.slice(d, 0, e + 1) + "." + Str.slice(d, e + 1, n)
+                }
+            } else {
+                if (e < 0) && (e >= 0 - 5) {
+                    out = "0." + Str.repeat("0", 0 - e - 1) + d
+                } else {
+                    let sign = "+";
+                    if e < 0 { sign = "-" }
+                    let ae = e;
+                    if e < 0 { ae = 0 - e }
+                    let mant = Str.slice(d, 0, 1);
+                    if n > 1 { mant = mant + "." + Str.slice(d, 1, n) }
+                    let expDigits = intDigits(ae);
+                    out = mant + "e" + sign + expDigits.digits
+                }
+            }
+        }
+        out
+    }
+
+    fn encKey(key) {
+        let out = "";
+        let i = 0;
+        while i < key.length {
+            let c = key[i];
+            if c == "\\" {
+                out = out + "\\\\"
+            } else {
+                if c == NL { out = out + "\\n" } else { out = out + c }
+            }
+            i += 1
+        }
+        out
+    }
+
+    fn indexHas(index, pat) {
+        let found = false;
+        let last = index.length - pat.length;
+        let i = 0;
+        while (i <= last) && !found {
+            if index[i] == NL {
+                let k = 1;
+                let same = true;
+                while same && (k < pat.length) {
+                    if index[i + k] != pat[k] { same = false }
+                    k += 1
+                }
+                if same { found = true }
+            }
+            i += 1
+        }
+        found
+    }
+
+    fn isDatetimeNever(x) { false }
+
+    // ---------------------------------------------------------------
+    //  Ausgabe
+    // ---------------------------------------------------------------
+    fn toText(x) {
+        let t = Type.of(x);
+        let out = "";
+        if t == "null" { out = "null" }
+        if t == "bool" { if x { out = "true" } else { out = "false" } }
+        if t == "number" { out = numText(x) }
+        if t == "string" { out = "'" + x + "'" }
+        if t == "list" { out = "[" + List.join(List.map(x, toText), ",") + "]" }
+        if t == "dict" { out = "{" + List.join(List.map(x.items, pairText), ",") + "}" }
+        if t == "object" {
+            // Type.of haelt nan fuer ein Objekt; (nan - nan) != (nan - nan)
+            if (x - x) != (x - x) { out = "nan" } else { out = "<object>" }
+        }
+        out
+    }
+    fn pairText(p) { "'" + p.key + "':" + toText(p.val) }
+
+    // ---------------------------------------------------------------
+    //  Zugriff
+    // ---------------------------------------------------------------
+    fn keysOf(p) {
+        let r = p;
+        if Type.isStr(p) { r = Str.split(p, ".") }
+        r
+    }
+
+    // nicht-negative Ganzzahl aus einem Pfadteil, sonst -1
+    fn segIndex(sg) {
+        let r = 0 - 1;
+        if Type.isStr(sg) {
+            let v = 0;
+            let ok = sg.length > 0;
+            let i = 0;
+            while i < sg.length {
+                let d = idx(DIGITS, sg[i]);
+                if d < 0 { ok = false } else { v = v * 10 + d }
+                i += 1
+            }
+            if ok { r = v }
+        }
+        r
+    }
+
+    // { found, value }
+    fn lookup(doc, path) {
+        let node = doc;
+        let found = true;
+        let p = keysOf(path);
+        while (p != null) && found {
+            if Type.isDict(node) {
+                if Dict.has(node, p.head) {
+                    node = Dict.get(node, p.head)
+                    p = p.tail
+                } else {
+                    found = false
+                }
+            } else {
+                if Type.of(node) == "list" {
+                    let ix = segIndex(p.head);
+                    if (ix >= 0) && (ix < List.len(node)) {
+                        node = List.get(node, ix)
+                        p = p.tail
+                    } else {
+                        found = false
+                    }
+                } else {
+                    found = false
+                }
+            }
+        }
+        if !found { node = null }
+        { found: found, value: node }
+    }
+
+    fn get(doc, path) {
+        let r = lookup(doc, path);
+        r.value
+    }
+    fn has(doc, path) {
+        let r = lookup(doc, path);
+        r.found
+    }
+    fn getOr(doc, path, fallback) {
+        let r = lookup(doc, path);
+        if r.found { r.value } else { fallback }
+    }
+
+    // ---------------------------------------------------------------
+    //  der Parser
+    // ---------------------------------------------------------------
+    fn normalizeCR(t) {
+        let out = "";
+        let i = 0;
+        while i < t.length {
+            let c = t[i];
+            if c == CR {
+                out = out + NL
+                if t[i + 1] == NL { i += 1 }
+            } else {
+                out = out + c
+            }
+            i += 1
+        }
+        out
+    }
+
+    fn run(text0, opts) {
+        let text = text0;
+        let hasCR = false;
+        let ci = 0;
+        while (ci < text0.length) && !hasCR {
+            if text0[ci] == CR { hasCR = true }
+            ci += 1
+        }
+        if hasCR { text = normalizeCR(text0) }
+
+        const len = text.length;
+        let pos = 0;
+        let lineStart = 0;
+        // Einrueckung der aktuellen Inhaltszeile, -1 bei Ende / Dokumentgrenze
+        let curIndent = 0 - 1;
+        let atMarker = false;
+        // true: pos steht schon am Anfang der naechsten Inhaltszeile
+        let lineReady = false;
+        let failed = false;
+        let errMsg = "";
+        let errPos = 0;
+        let anchors = null;
+        let lastRaw = "";
+        let lastKind = "plain";
+        let undecoded = 0;
+        let lossy = 0;
+        let hook = null;
+        if opts != null { hook = opts.chr }
+        // Folgezeilen von Quotes / Flow muessen mehr als minIndent eingerueckt sein
+        let minIndent = 0 - 1;
+        // Zeilenanfang einer "--- "-Zeile mit Inhalt (-1: keine)
+        let markerLine = 0 - 1;
+
+        fn fail(msg) {
+            if !failed {
+                failed = true
+                errMsg = msg
+                errPos = pos
+            }
+        }
+
+        fn at(i) {
+            let c = "";
+            if (i >= 0) && (i < len) { c = text[i] }
+            c
+        }
+        fn cur() { at(pos) }
+
+        fn lookAt(i, s) {
+            let ok = (i >= 0) && (i + s.length <= len);
+            let k = 0;
+            while ok && (k < s.length) {
+                if text[i + k] != s[k] { ok = false }
+                k += 1
+            }
+            ok
+        }
+        fn looking(s) { lookAt(pos, s) }
+
+        fn wsOrEnd(c) { (c == "") || (c == " ") || (c == TAB) || (c == NL) }
+        fn flowInd(c) { (c == ",") || (c == "[") || (c == "]") || (c == "{") || (c == "}") }
+
+        fn skipSpaces() {
+            let c = cur();
+            while (c == " ") || (c == TAB) {
+                pos += 1
+                c = cur()
+            }
+        }
+
+        fn skipToEol() {
+            let c = cur();
+            while (c != "") && (c != NL) {
+                pos += 1
+                c = cur()
+            }
+        }
+
+        fn markerAt(i) {
+            (lookAt(i, "---") || lookAt(i, "...")) && wsOrEnd(at(i + 3))
+        }
+
+        // pos steht am Zeilenanfang: Leer- und Kommentarzeilen ueberspringen,
+        // Einrueckung der naechsten Inhaltszeile bestimmen
+        fn seekContent() {
+            let going = true;
+            curIndent = 0 - 1
+            atMarker = false
+            while going && !failed {
+                lineStart = pos
+                let n = 0;
+                while cur() == " " {
+                    pos += 1
+                    n += 1
+                }
+                let c = cur();
+                if c == TAB {
+                    skipSpaces()
+                    let c3 = cur();
+                    if (c3 == NL) || (c3 == "") || (c3 == "#") || (n > 0) || (c3 == "[") || (c3 == "{") {
+                        c = c3
+                    } else {
+                        fail("tabs are not allowed for indentation")
+                        going = false
+                    }
+                }
+                if going {
+                    if c == "#" {
+                        skipToEol()
+                        c = cur()
+                    }
+                    if c == NL {
+                        pos += 1
+                    } else {
+                        going = false
+                        if c != "" {
+                            curIndent = n
+                            if (n == 0) && markerAt(pos) {
+                                atMarker = true
+                                curIndent = 0 - 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rest der Zeile abschliessen, zur naechsten Inhaltszeile gehen
+        fn toNextLine() {
+            skipSpaces()
+            if cur() == "#" {
+                if (pos > 0) && !wsOrEnd(at(pos - 1)) { fail("a comment must be separated from other tokens by whitespace") }
+                skipToEol()
+            }
+            let c = cur();
+            if c == NL {
+                pos += 1
+                seekContent()
+            } else {
+                curIndent = 0 - 1
+                atMarker = false
+                if c != "" { fail("unexpected content") }
+            }
+        }
+
+        fn advance() {
+            if !lineReady { toNextLine() }
+            lineReady = true
+        }
+
+        // ---------- Zeichen / Escapes ----------
+        fn hexRun(n) {
+            let v = 0;
+            let k = 0;
+            let ok = true;
+            while ok && (k < n) {
+                let d = digitVal(at(pos + k));
+                if d < 0 { ok = false } else { v = v * 16 + d }
+                k += 1
+            }
+            let outv = 0 - 1;
+            if ok {
+                pos += n
+                outv = v
+            }
+            outv
+        }
+
+        // Zeichen fuer Code cp; raw = Originaltext des Escapes
+        fn cpChar(cp, raw) {
+            let out = raw;
+            if (cp >= 32) && (cp <= 126) {
+                out = Str.chr(cp)
+            } else {
+                if cp == 9 {
+                    out = TAB
+                } else {
+                    if cp == 10 {
+                        out = NL
+                    } else {
+                        if cp == 13 {
+                            out = CR
+                        } else {
+                            if hook != null { out = hook(cp) } else { undecoded += 1 }
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // Zeilenumbrueche in Quotes / Flow: einer -> Leerzeichen, n -> n-1 Umbrueche
+        fn foldBreaks() {
+            let nl = 0;
+            while cur() == NL {
+                pos += 1
+                lineStart = pos
+                nl += 1
+                if markerAt(pos) { fail("document marker inside a quoted or flow scalar") }
+                skipSpaces()
+            }
+            if (cur() != "") && (cur() != NL) && ((pos - lineStart) <= minIndent) && !failed {
+                fail("bad indentation of a multi-line scalar")
+            }
+            let r = " ";
+            if nl > 1 { r = Str.repeat(NL, nl - 1) }
+            r
+        }
+
+        fn trimTail(s, protect) {
+            let e = s.length;
+            while (e > protect) && ((s[e - 1] == " ") || (s[e - 1] == TAB)) {
+                e -= 1
+            }
+            let r = s;
+            if e < s.length { r = Str.slice(s, 0, e) }
+            r
+        }
+
+        // pos steht auf dem Backslash
+        fn dqEscape() {
+            let start = pos;
+            pos += 1
+            let e = cur();
+            let out = "";
+            let cp = 0 - 1;
+            if e == NL {
+                pos += 1
+                lineStart = pos
+                if markerAt(pos) { fail("document marker inside a quoted scalar") }
+                skipSpaces()
+                if (cur() != NL) && ((pos - lineStart) <= minIndent) { fail("bad indentation of a multi-line scalar") }
+            } else {
+                if e == "t" { out = TAB }
+                if e == TAB { out = TAB }
+                if e == "n" { out = NL }
+                if e == "r" { out = CR }
+                if e == " " { out = " " }
+                if e == "\"" { out = "\"" }
+                if e == "/" { out = "/" }
+                if e == "\\" { out = "\\" }
+                let k = idx("0abvfeN_LP", e);
+                if k >= 0 { cp = [0, 7, 8, 11, 12, 27, 133, 160, 8232, 8233][k] }
+                let isHex = (e == "x") || (e == "u") || (e == "U");
+                let known = (cp >= 0) || isHex || (idx("tnr \"/\\", e) >= 0) || (e == TAB);
+                if !known { fail("invalid escape sequence") }
+                pos += 1
+                if cp >= 0 { out = cpChar(cp, Str.slice(text, start, pos)) }
+                if isHex {
+                    let digits = 2;
+                    if e == "u" { digits = 4 }
+                    if e == "U" { digits = 8 }
+                    let hv = hexRun(digits);
+                    if hv < 0 {
+                        fail("invalid escape sequence")
+                    } else {
+                        if (hv > 1114111) || ((hv >= 55296) && (hv <= 57343)) {
+                            fail("invalid unicode scalar value")
+                        } else {
+                            out = cpChar(hv, Str.slice(text, start, pos))
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        fn parseDQ() {
+            pos += 1
+            let out = "";
+            let protect = 0;
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated double-quoted string")
+                } else {
+                    if c == "\"" {
+                        pos += 1
+                        closed = true
+                    } else {
+                        if c == NL {
+                            out = trimTail(out, protect)
+                            out = out + foldBreaks()
+                        } else {
+                            if c == "\\" {
+                                out = out + dqEscape()
+                                protect = out.length
+                            } else {
+                                out = out + c
+                                pos += 1
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        fn parseSQ() {
+            pos += 1
+            let out = "";
+            let closed = false;
+            while !closed && !failed {
+                let c = cur();
+                if c == "" {
+                    fail("unterminated single-quoted string")
+                } else {
+                    if c == "'" {
+                        if at(pos + 1) == "'" {
+                            out = out + "'"
+                            pos += 2
+                        } else {
+                            pos += 1
+                            closed = true
+                        }
+                    } else {
+                        if c == NL {
+                            out = trimTail(out, 0)
+                            out = out + foldBreaks()
+                        } else {
+                            out = out + c
+                            pos += 1
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // ---------- Zahlen und Typen (Core-Schema) ----------
+        fn digitsRun(t, start, base) {
+            let j = start;
+            let v = 0;
+            let n = 0;
+            let inexact = false;
+            let going = true;
+            while going && (j < t.length) {
+                let d = digitVal(t[j]);
+                if (d >= 0) && (d < base) {
+                    let nv = v * base + d;
+                    if (nv - d) / base != v { inexact = true }
+                    v = nv
+                    n += 1
+                    j += 1
+                } else {
+                    going = false
+                }
+            }
+            { end: j, val: v, n: n, inexact: inexact }
+        }
+
+        // { ok, v }: ist s eine YAML-Zahl?
+        fn yamlNumber(s) {
+            let n = s.length;
+            let ok = false;
+            let v = 0;
+            let i = 0;
+            let neg = false;
+            if (s[0] == "+") || (s[0] == "-") {
+                neg = s[0] == "-"
+                i = 1
+            }
+            let rest = Str.slice(s, i, n);
+            if (rest == ".inf") || (rest == ".Inf") || (rest == ".INF") {
+                ok = true
+                v = INF
+                if neg { v = 0 - INF }
+            } else {
+                if (i == 0) && ((s == ".nan") || (s == ".NaN") || (s == ".NAN")) {
+                    ok = true
+                    v = NAN
+                } else {
+                    if (i == 0) && (n > 2) && (s[0] == "0") && ((s[1] == "x") || (s[1] == "o")) {
+                        let base = 16;
+                        if s[1] == "o" { base = 8 }
+                        let pr = digitsRun(s, 2, base);
+                        if (pr.n > 0) && (pr.end == n) {
+                            ok = true
+                            v = pr.val
+                            if pr.inexact { lossy += 1 }
+                        }
+                    } else {
+                        let ip = digitsRun(s, i, 10);
+                        let j = ip.end;
+                        let value = ip.val;
+                        let isFloat = false;
+                        let good = (ip.n > 0) || (s[j] == ".");
+                        if s[j] == "." {
+                            isFloat = true
+                            let fr = digitsRun(s, j + 1, 10);
+                            if (ip.n == 0) && (fr.n == 0) { good = false }
+                            let scale = pow10(fr.n);
+                            value = (ip.val * scale + fr.val) / scale
+                            j = fr.end
+                        }
+                        if good && ((s[j] == "e") || (s[j] == "E")) {
+                            isFloat = true
+                            let k = j + 1;
+                            let eneg = false;
+                            if (s[k] == "+") || (s[k] == "-") {
+                                eneg = s[k] == "-"
+                                k += 1
+                            }
+                            let ex = digitsRun(s, k, 10);
+                            if ex.n > 0 {
+                                let steps = ex.val;
+                                if steps > 400 { steps = 400 }
+                                while steps > 0 {
+                                    let chunk = 10;
+                                    if steps < 10 { chunk = steps }
+                                    if eneg { value = value / pow10(chunk) } else { value = value * pow10(chunk) }
+                                    steps -= chunk
+                                }
+                                j = ex.end
+                            } else {
+                                good = false
+                            }
+                        }
+                        if good && (j == n) {
+                            ok = true
+                            v = value
+                            if neg { v = 0 - value }
+                            if (!isFloat) && ip.inexact { lossy += 1 }
+                        }
+                    }
+                }
+            }
+            { ok: ok, v: v }
+        }
+
+        fn resolvePlain(s) {
+            let v = s;
+            let done = false;
+            if s.length == 0 {
+                v = null
+                done = true
+            }
+            if !done {
+                if (s == "~") || (s == "null") || (s == "Null") || (s == "NULL") {
+                    v = null
+                    done = true
+                }
+            }
+            if !done {
+                if (s == "true") || (s == "True") || (s == "TRUE") {
+                    v = true
+                    done = true
+                }
+            }
+            if !done {
+                if (s == "false") || (s == "False") || (s == "FALSE") {
+                    v = false
+                    done = true
+                }
+            }
+            if !done {
+                let c0 = s[0];
+                if (c0 == "+") || (c0 == "-") || (c0 == ".") || (idx(DIGITS, c0) >= 0) {
+                    let nr = yamlNumber(s);
+                    if nr.ok { v = nr.v }
+                }
+            }
+            v
+        }
+
+        // Klartext-Skalar mit Tag
+        fn resolveScalar(raw, tag) {
+            let v = null;
+            if (tag == "!!str") || (tag == "!") || (tag == "!!binary") || (tag == "!!timestamp") {
+                v = raw
+            } else {
+                if tag == "!!null" {
+                    v = null
+                } else {
+                    if (tag == "!!int") || (tag == "!!float") {
+                        let tn = yamlNumber(raw);
+                        if tn.ok { v = tn.v } else { fail("invalid value for tag " + tag) }
+                    } else {
+                        v = resolvePlain(raw)
+                    }
+                }
+            }
+            v
+        }
+
+        // ---------- Eigenschaften, Anker ----------
+        fn propEnd(c, inFlow) { wsOrEnd(c) || (inFlow && flowInd(c)) }
+
+        fn parseProps(inFlow) {
+            let anchor = "";
+            let tag = "";
+            let going = true;
+            while going && !failed {
+                let c = cur();
+                if c == "&" {
+                    pos += 1
+                    let s1 = pos;
+                    while !propEnd(cur(), inFlow) { pos += 1 }
+                    anchor = Str.slice(text, s1, pos)
+                    if anchor == "" { fail("empty anchor name") }
+                } else {
+                    if c == "!" {
+                        let s2 = pos;
+                        pos += 1
+                        while !propEnd(cur(), inFlow) { pos += 1 }
+                        tag = Str.slice(text, s2, pos)
+                    } else {
+                        going = false
+                    }
+                }
+                if going { skipSpaces() }
+            }
+            { anchor: anchor, tag: tag }
+        }
+
+        fn registerAnchor(p, v) {
+            if p.anchor != "" {
+                anchors = List.cons({ name: p.anchor, value: v }, anchors)
+            }
+            true
+        }
+
+        fn findAnchor(name) {
+            let l = anchors;
+            let found = false;
+            let v = null;
+            while (l != null) && !found {
+                if l.head.name == name {
+                    found = true
+                    v = l.head.value
+                }
+                l = l.tail
+            }
+            { found: found, value: v }
+        }
+
+        fn parseAlias() {
+            pos += 1
+            let start = pos;
+            while !(wsOrEnd(cur()) || flowInd(cur())) { pos += 1 }
+            let name = Str.slice(text, start, pos);
+            let r = findAnchor(name);
+            if !r.found { fail("unknown anchor '" + name + "'") }
+            r.value
+        }
+
+        // ---------- Klartext-Skalare ----------
+        // eine Zeile Klartext ab pos; pos endet hinter dem letzten Zeichen
+        fn scanPlainLine(inFlow) {
+            let start = pos;
+            let endp = pos;
+            let going = true;
+            while going {
+                let c = cur();
+                if (c == "") || (c == NL) {
+                    going = false
+                } else {
+                    if c == ":" {
+                        let nx = at(pos + 1);
+                        if wsOrEnd(nx) || (inFlow && flowInd(nx)) {
+                            going = false
+                        } else {
+                            pos += 1
+                            endp = pos
+                        }
+                    } else {
+                        if c == "#" {
+                            if (pos > start) && ((at(pos - 1) == " ") || (at(pos - 1) == TAB)) {
+                                going = false
+                            } else {
+                                pos += 1
+                                endp = pos
+                            }
+                        } else {
+                            if inFlow && flowInd(c) {
+                                going = false
+                            } else {
+                                if (c == " ") || (c == TAB) {
+                                    pos += 1
+                                } else {
+                                    pos += 1
+                                    endp = pos
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pos = endp
+            Str.slice(text, start, endp)
+        }
+
+        // mehrzeiliger Klartext im Block-Kontext; Folgezeilen muessen mehr
+        // eingerueckt sein als parentIndent
+        fn parsePlainBlock(parentIndent) {
+            let out = scanPlainLine(false);
+            let going = true;
+            while going && !failed {
+                let q = pos;
+                while (at(q) == " ") || (at(q) == TAB) { q += 1 }
+                let c = at(q);
+                if c == ":" {
+                    pos = q
+                    fail("mapping values are not allowed in this context")
+                } else {
+                    if c == NL {
+                        let p = q;
+                        let blanks = 0;
+                        let look = true;
+                        let found = false;
+                        let lsIdx = 0;
+                        let ind = 0;
+                        while look {
+                            p += 1
+                            let n = 0;
+                            while at(p + n) == " " { n += 1 }
+                            let m = n;
+                            while (at(p + m) == " ") || (at(p + m) == TAB) { m += 1 }
+                            let c2 = at(p + m);
+                            if c2 == NL {
+                                blanks += 1
+                                p = p + m
+                            } else {
+                                look = false
+                                if (c2 != "") && (c2 != "#") {
+                                    if (n > parentIndent) && !((n == 0) && markerAt(p)) {
+                                        found = true
+                                        lsIdx = p
+                                        ind = n
+                                    }
+                                }
+                            }
+                        }
+                        if found {
+                            pos = lsIdx + ind
+                            lineStart = lsIdx
+                            skipSpaces()
+                            let seg = scanPlainLine(false);
+                            if blanks > 0 {
+                                out = out + Str.repeat(NL, blanks) + seg
+                            } else {
+                                out = out + " " + seg
+                            }
+                        } else {
+                            going = false
+                        }
+                    } else {
+                        going = false
+                    }
+                }
+            }
+            out
+        }
+
+        // mehrzeiliger Klartext im Flow-Kontext
+        fn parsePlainFlow() {
+            let out = scanPlainLine(true);
+            let going = true;
+            while going && !failed {
+                let q = pos;
+                while (at(q) == " ") || (at(q) == TAB) { q += 1 }
+                if at(q) == NL {
+                    pos = q
+                    let sep = foldBreaks();
+                    let c = cur();
+                    if (c == "") || flowInd(c) || (c == "#") || (c == ":") {
+                        going = false
+                    } else {
+                        let seg = scanPlainLine(true);
+                        if seg == "" { going = false } else { out = out + sep + seg }
+                    }
+                } else {
+                    going = false
+                }
+            }
+            out
+        }
+
+        // ---------- Block-Skalare ----------
+        fn markerOrLess(s0, n, ci) {
+            (n < ci) || ((n == 0) && markerAt(s0))
+        }
+
+        fn parseBlockScalar(parentIndent) {
+            let literal = cur() == "|";
+            pos += 1
+            let chomp = "clip";
+            let explicitInd = 0;
+            let hdr = true;
+            while hdr && !failed {
+                let c = cur();
+                if c == "+" {
+                    chomp = "keep"
+                    pos += 1
+                } else {
+                    if c == "-" {
+                        chomp = "strip"
+                        pos += 1
+                    } else {
+                        let di = idx("123456789", c);
+                        if di >= 0 {
+                            explicitInd = di + 1
+                            pos += 1
+                        } else {
+                            hdr = false
+                        }
+                    }
+                }
+            }
+            skipSpaces()
+            if cur() == "#" { skipToEol() }
+            if (cur() != NL) && (cur() != "") { fail("invalid block scalar header") }
+
+            let ci = 0 - 1;
+            if explicitInd > 0 {
+                let base = parentIndent;
+                if base < 0 { base = 0 }
+                ci = base + explicitInd
+            }
+            let out = "";
+            let blanks = 0;
+            let prevKind = "none";
+            let more = (cur() == NL) && !failed;
+            let endPos = pos;
+            while more {
+                let s0 = endPos + 1;
+                let n = 0;
+                while at(s0 + n) == " " { n += 1 }
+                let c2 = at(s0 + n);
+                if (c2 == NL) && !((ci >= 0) && (n > ci)) {
+                    blanks += 1
+                    endPos = s0 + n
+                } else {
+                    if c2 == "" {
+                        more = false
+                    } else {
+                        if ci < 0 {
+                            if n > parentIndent { ci = n } else { more = false }
+                        }
+                        if more {
+                            if (n >= ci) && !((n == 0) && markerAt(s0)) {
+                                let e = s0 + ci;
+                                while (at(e) != "") && (at(e) != NL) { e += 1 }
+                                let line = Str.slice(text, s0 + ci, e);
+                                let kind = "text";
+                                if literal {
+                                    kind = "lit"
+                                } else {
+                                    if (line.length > 0) && ((line[0] == " ") || (line[0] == TAB)) { kind = "spaced" }
+                                }
+                                if prevKind == "none" {
+                                    out = Str.repeat(NL, blanks) + line
+                                } else {
+                                    if literal {
+                                        out = out + NL + Str.repeat(NL, blanks) + line
+                                    } else {
+                                        if (prevKind == "text") && (kind == "text") {
+                                            if blanks == 0 {
+                                                out = out + " " + line
+                                            } else {
+                                                out = out + Str.repeat(NL, blanks) + line
+                                            }
+                                        } else {
+                                            out = out + NL + Str.repeat(NL, blanks) + line
+                                        }
+                                    }
+                                }
+                                blanks = 0
+                                prevKind = kind
+                                endPos = e
+                            } else {
+                                more = false
+                            }
+                        }
+                    }
+                }
+            }
+            pos = endPos
+            lineReady = false
+            let res = out;
+            if chomp == "clip" {
+                if prevKind != "none" { res = out + NL }
+            }
+            if chomp == "keep" {
+                res = out
+                if prevKind != "none" { res = res + NL }
+                res = res + Str.repeat(NL, blanks)
+            }
+            res
+        }
+
+        // ---------- Flow-Collections ----------
+        fn skipFlowWs() {
+            let going = true;
+            while going && !failed {
+                let c = cur();
+                if (c == " ") || (c == TAB) {
+                    pos += 1
+                } else {
+                    if c == NL {
+                        pos += 1
+                        lineStart = pos
+                        if markerAt(pos) { fail("document marker inside a flow collection") }
+                        let sp = 0;
+                        while at(pos + sp) == " " { sp += 1 }
+                        let sp2 = sp;
+                        while (at(pos + sp2) == " ") || (at(pos + sp2) == TAB) { sp2 += 1 }
+                        let nc = at(pos + sp2);
+                        if (nc != NL) && (nc != "") && (nc != "#") && (sp <= minIndent) && !failed {
+                            fail("bad indentation inside a flow collection")
+                        }
+                    } else {
+                        if (c == "#") && ((pos == lineStart) || wsOrEnd(at(pos - 1))) {
+                            skipToEol()
+                        } else {
+                            going = false
+                        }
+                    }
+                }
+            }
+        }
+
+        // Wert in einem Flow-Kontext; setzt lastRaw / lastKind fuer Schluessel
+        fn parseFlowNode() {
+            let p = parseProps(true);
+            if (p.anchor != "") || (p.tag != "") { skipFlowWs() }
+            let c = cur();
+            let v = null;
+            let kind = "plain";
+            let raw = "";
+            if (c == "-") && (wsOrEnd(at(pos + 1)) || flowInd(at(pos + 1))) { fail("'-' is not allowed here") }
+            if c == "[" {
+                v = parseFlowSeq()
+                kind = "other"
+            } else {
+                if c == "{" {
+                    v = parseFlowMap()
+                    kind = "other"
+                } else {
+                    if c == "\"" {
+                        raw = parseDQ()
+                        v = raw
+                        kind = "quoted"
+                    } else {
+                        if c == "'" {
+                            raw = parseSQ()
+                            v = raw
+                            kind = "quoted"
+                        } else {
+                            if c == "*" {
+                                v = parseAlias()
+                                kind = "other"
+                            } else {
+                                raw = parsePlainFlow()
+                                v = resolveScalar(raw, p.tag)
+                            }
+                        }
+                    }
+                }
+            }
+            registerAnchor(p, v)
+            lastRaw = raw
+            lastKind = kind
+            v
+        }
+
+        fn parseFlowSeq() {
+            pos += 1
+            let items = null;
+            let going = true;
+            skipFlowWs()
+            while going && !failed {
+                if cur() == "]" {
+                    pos += 1
+                    going = false
+                } else {
+                  if cur() == "," {
+                    fail("unexpected ',' in flow sequence")
+                  } else {
+                    let v = parseFlowNode();
+                    let kraw = lastRaw;
+                    let kkind = lastKind;
+                    skipFlowWs()
+                    if (!failed) && (cur() == ":") {
+                        if kkind == "other" {
+                            fail("complex mapping keys are not supported")
+                        } else {
+                            pos += 1
+                            skipFlowWs()
+                            let pv = null;
+                            if (cur() != ",") && (cur() != "]") { pv = parseFlowNode() }
+                            v = mkDict(List.cons({ key: kraw, val: pv }, null))
+                            skipFlowWs()
+                        }
+                    }
+                    if !failed {
+                        items = List.cons(v, items)
+                        let c = cur();
+                        if c == "," {
+                            pos += 1
+                            skipFlowWs()
+                        } else {
+                            if c == "]" {
+                                pos += 1
+                                going = false
+                            } else {
+                                fail("expected ',' or ']' in flow sequence")
+                            }
+                        }
+                    }
+                  }
+                }
+            }
+            List.reverse(items)
+        }
+
+        fn parseFlowMap() {
+            pos += 1
+            let entries = null;
+            let merges = null;
+            let keyIdx = NL;
+            let going = true;
+            skipFlowWs()
+            while going && !failed {
+                if cur() == "}" {
+                    pos += 1
+                    going = false
+                } else {
+                  if cur() == "," {
+                    fail("unexpected ',' in flow mapping")
+                  } else {
+                    let kv = parseFlowNode();
+                    let kraw = lastRaw;
+                    let kkind = lastKind;
+                    if kkind == "other" { fail("complex mapping keys are not supported") }
+                    skipFlowWs()
+                    let mv = null;
+                    if (!failed) && (cur() == ":") {
+                        pos += 1
+                        skipFlowWs()
+                        let c0 = cur();
+                        if (c0 != ",") && (c0 != "}") { mv = parseFlowNode() }
+                        skipFlowWs()
+                    }
+                    if !failed {
+                        if (kkind == "plain") && (kraw == "<<") {
+                            merges = List.cons(mv, merges)
+                        } else {
+                            let pat = NL + encKey(kraw) + NL;
+                            if indexHas(keyIdx, pat) {
+                                fail("duplicate key '" + kraw + "'")
+                            } else {
+                                entries = List.cons({ key: kraw, val: mv }, entries)
+                                keyIdx = keyIdx + encKey(kraw) + NL
+                            }
+                        }
+                        let c = cur();
+                        if c == "," {
+                            pos += 1
+                            skipFlowWs()
+                        } else {
+                            if c == "}" {
+                                pos += 1
+                                going = false
+                            } else {
+                                fail("expected ',' or '}' in flow mapping")
+                            }
+                        }
+                    }
+                  }
+                }
+            }
+            buildMap(entries, merges, keyIdx)
+        }
+
+        // ---------- Mappings ----------
+        // entries: Liste { key, val }, neueste zuerst; merges: Werte von <<
+        fn buildMap(entries, merges, keyIdx0) {
+            let items = entries;
+            let keyIdx = keyIdx0;
+            if merges != null {
+                let ml = List.reverse(merges);
+                while (ml != null) && !failed {
+                    let mv = ml.head;
+                    let srcs = null;
+                    if Type.isDict(mv) {
+                        srcs = List.cons(mv, null)
+                    } else {
+                        if (Type.of(mv) == "list") && (mv != null) {
+                            srcs = mv
+                        } else {
+                            fail("invalid value for merge key '<<'")
+                        }
+                    }
+                    while (srcs != null) && !failed {
+                        let sd = srcs.head;
+                        if !Type.isDict(sd) {
+                            fail("invalid value for merge key '<<'")
+                        } else {
+                            let pl = sd.items;
+                            while pl != null {
+                                let pk = pl.head.key;
+                                let pat2 = NL + encKey(pk) + NL;
+                                if !indexHas(keyIdx, pat2) {
+                                    items = List.cons({ key: pk, val: pl.head.val }, items)
+                                    keyIdx = keyIdx + encKey(pk) + NL
+                                }
+                                pl = pl.tail
+                            }
+                        }
+                        srcs = srcs.tail
+                    }
+                    ml = ml.tail
+                }
+            }
+            mkDict(List.reverse(items))
+        }
+
+        // steht an pos ein Mapping-Schluessel (gefolgt von ':')?
+        fn keyAhead() {
+            let c = cur();
+            let res = false;
+            if (c == "\"") || (c == "'") {
+                let i = pos + 1;
+                let closedAt = 0 - 1;
+                let scanning = true;
+                while scanning {
+                    let d = at(i);
+                    if (d == "") || (d == NL) {
+                        scanning = false
+                    } else {
+                        if (c == "\"") && (d == "\\") {
+                            i += 2
+                        } else {
+                            if d == c {
+                                if (c == "'") && (at(i + 1) == "'") {
+                                    i += 2
+                                } else {
+                                    closedAt = i
+                                    scanning = false
+                                }
+                            } else {
+                                i += 1
+                            }
+                        }
+                    }
+                }
+                if closedAt >= 0 {
+                    let j = closedAt + 1;
+                    while (at(j) == " ") || (at(j) == TAB) { j += 1 }
+                    res = (at(j) == ":") && wsOrEnd(at(j + 1))
+                }
+            } else {
+                if c == "*" {
+                    let i2 = pos;
+                    while !wsOrEnd(at(i2)) { i2 += 1 }
+                    while (at(i2) == " ") || (at(i2) == TAB) { i2 += 1 }
+                    res = (at(i2) == ":") && wsOrEnd(at(i2 + 1))
+                } else {
+                    let plainStart = true;
+                    if (c == "[") || (c == "{") || (c == "|") || (c == ">") || (c == "") || (c == NL) { plainStart = false }
+                    if ((c == "-") || (c == "?")) && wsOrEnd(at(pos + 1)) { plainStart = false }
+                    if plainStart {
+                        let i3 = pos;
+                        let go3 = true;
+                        while go3 {
+                            let d3 = at(i3);
+                            if (d3 == "") || (d3 == NL) {
+                                go3 = false
+                            } else {
+                                if (d3 == ":") && wsOrEnd(at(i3 + 1)) {
+                                    res = true
+                                    go3 = false
+                                } else {
+                                    if (d3 == "#") && wsOrEnd(at(i3 - 1)) && (i3 > pos) {
+                                        go3 = false
+                                    } else {
+                                        i3 += 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            res
+        }
+
+        fn seqAhead() { (cur() == "-") && wsOrEnd(at(pos + 1)) }
+
+        fn parseKey() {
+            let c = cur();
+            let k = "";
+            if c == "\"" {
+                k = parseDQ()
+                lastKind = "quoted"
+            } else {
+                if c == "'" {
+                    k = parseSQ()
+                    lastKind = "quoted"
+                } else {
+                    if c == "*" {
+                        let av = parseAlias();
+                        if Type.isStr(av) { k = av } else { if !failed { fail("alias used as a key must be a string") } }
+                        lastKind = "quoted"
+                    } else {
+                        k = scanPlainLine(false)
+                        lastKind = "plain"
+                    }
+                }
+            }
+            k
+        }
+
+        // Wert hinter "key:"; col = Spalte des Schluessels
+        fn parseValueAfterColon(col) {
+            skipSpaces()
+            let p = parseProps(false);
+            let v = null;
+            let c = cur();
+            if (c == "") || (c == NL) || (c == "#") {
+                advance()
+                if !failed {
+                    if curIndent > col {
+                        v = parseNode(col)
+                    } else {
+                        if (curIndent == col) && seqAhead() { v = parseBlockSequence(col) }
+                    }
+                }
+            } else {
+                if (c == "|") || (c == ">") {
+                    v = parseBlockScalar(col)
+                } else {
+                    if seqAhead() {
+                        fail("block sequence entries are not allowed in this context")
+                    } else {
+                        if keyAhead() {
+                            fail("mapping values are not allowed in this context")
+                        } else {
+                            v = parseInline(col, p)
+                        }
+                    }
+                }
+            }
+            if (v == null) && (p.tag == "!!str") { v = "" }
+            registerAnchor(p, v)
+            v
+        }
+
+        fn parseBlockMapping(col, firstProps) {
+            let entries = null;
+            let merges = null;
+            let keyIdx = NL;
+            let props = firstProps;
+            let going = true;
+            while going && !failed {
+                lineReady = false
+                minIndent = col
+                let keyPos = pos;
+                let key = parseKey();
+                let keyKind = lastKind;
+                skipSpaces()
+                if cur() == ":" { pos += 1 } else { fail("expected ':' after mapping key") }
+                if !failed {
+                    if props.anchor != "" { registerAnchor(props, key) }
+                    let v = parseValueAfterColon(col);
+                    if !failed {
+                        if (keyKind == "plain") && (key == "<<") {
+                            merges = List.cons(v, merges)
+                        } else {
+                            let pat = NL + encKey(key) + NL;
+                            if indexHas(keyIdx, pat) {
+                                pos = keyPos
+                                fail("duplicate key '" + key + "'")
+                            } else {
+                                entries = List.cons({ key: key, val: v }, entries)
+                                keyIdx = keyIdx + encKey(key) + NL
+                            }
+                        }
+                    }
+                }
+                if !failed {
+                    advance()
+                    if !failed {
+                        if curIndent == col {
+                            props = parseProps(false)
+                            if !keyAhead() { fail("expected a mapping key") }
+                        } else {
+                            if curIndent > col { fail("bad indentation of a mapping entry") }
+                            going = false
+                        }
+                    }
+                }
+            }
+            buildMap(entries, merges, keyIdx)
+        }
+
+        fn parseBlockSequence(col) {
+            let items = null;
+            let going = true;
+            while going && !failed {
+                pos += 1
+                skipSpaces()
+                let c = cur();
+                let v = null;
+                if (c == "") || (c == NL) || (c == "#") {
+                    advance()
+                    if !failed {
+                        if curIndent > col { v = parseNode(col) }
+                    }
+                } else {
+                    v = parseNode(col)
+                }
+                if !failed {
+                    items = List.cons(v, items)
+                    advance()
+                    if !failed {
+                        if (curIndent == col) && seqAhead() {
+                            lineReady = false
+                        } else {
+                            if curIndent > col { fail("bad indentation of a sequence entry") }
+                            going = false
+                        }
+                    }
+                }
+            }
+            List.reverse(items)
+        }
+
+        // Skalar, Flow-Collection oder Alias in einer Zeile (Block-Kontext)
+        fn parseInline(parentIndent, p) {
+            let c = cur();
+            let v = null;
+            minIndent = parentIndent
+            if (c == "[") || (c == "{") {
+                if c == "[" { v = parseFlowSeq() } else { v = parseFlowMap() }
+                skipSpaces()
+                if (cur() == ":") && wsOrEnd(at(pos + 1)) { fail("complex mapping keys are not supported") }
+            } else {
+                if c == "\"" {
+                    v = parseDQ()
+                } else {
+                    if c == "'" {
+                        v = parseSQ()
+                    } else {
+                        if c == "*" {
+                            v = parseAlias()
+                        } else {
+                            if (c == ",") || (c == "]") || (c == "}") || (c == "@") || (c == "`") {
+                                fail("unexpected character '" + c + "'")
+                            } else {
+                                let raw = parsePlainBlock(parentIndent);
+                                v = resolveScalar(raw, p.tag)
+                            }
+                        }
+                    }
+                }
+            }
+            lineReady = false
+            v
+        }
+
+        // ein Knoten ab pos; parentIndent = Einrueckung des umgebenden Knotens
+        fn parseNode(parentIndent) {
+            lineReady = false
+            let startCol = pos - lineStart;
+            let p = parseProps(false);
+            let v = null;
+            let c = cur();
+            let keyProps = false;
+            if (c == "") || (c == NL) || (c == "#") {
+                if (p.anchor != "") || (p.tag != "") {
+                    advance()
+                    if !failed {
+                        if curIndent > parentIndent { v = parseNode(parentIndent) }
+                    }
+                    if (v == null) && (p.tag == "!!str") { v = "" }
+                }
+            } else {
+                let col2 = pos - lineStart;
+                if seqAhead() {
+                    v = parseBlockSequence(col2)
+                } else {
+                    if keyAhead() {
+                        if lineStart == markerLine { fail("a block mapping cannot start on the '---' line") }
+                        v = parseBlockMapping(startCol, p)
+                        keyProps = true
+                    } else {
+                        if (c == "|") || (c == ">") {
+                            v = parseBlockScalar(parentIndent)
+                        } else {
+                            if (c == "?") && wsOrEnd(at(pos + 1)) {
+                                fail("explicit keys ('? ') are not supported")
+                            } else {
+                                v = parseInline(parentIndent, p)
+                            }
+                        }
+                    }
+                }
+            }
+            if !keyProps { registerAnchor(p, v) }
+            v
+        }
+
+        // ---------- Dokumente ----------
+        fn parseStream() {
+            let docs = null;
+            let count = 0;
+            pos = 0
+            lineStart = 0
+            seekContent()
+            let going = true;
+            while going && !failed {
+                anchors = null
+                markerLine = 0 - 1
+                let sawDirective = false;
+                // Direktiven (%YAML ...) ueberspringen
+                while (curIndent == 0) && (cur() == "%") && !failed {
+                    sawDirective = true
+                    if looking("%YAML") && wsOrEnd(at(pos + 5)) {
+                        let q = pos + 5;
+                        let okd = (at(q) == " ") || (at(q) == TAB);
+                        while (at(q) == " ") || (at(q) == TAB) { q += 1 }
+                        let vd = digitsRun(text, q, 10);
+                        if vd.n == 0 { okd = false }
+                        q = vd.end
+                        if at(q) == "." {
+                            let vd2 = digitsRun(text, q + 1, 10);
+                            if vd2.n == 0 { okd = false }
+                            q = vd2.end
+                        } else {
+                            okd = false
+                        }
+                        while (at(q) == " ") || (at(q) == TAB) { q += 1 }
+                        if (at(q) != NL) && (at(q) != "") && !((at(q) == "#") && wsOrEnd(at(q - 1))) { okd = false }
+                        if !okd { fail("invalid %YAML directive") }
+                    }
+                    skipToEol()
+                    if cur() == NL { pos += 1 }
+                    seekContent()
+                }
+                if sawDirective && !failed && !(atMarker && looking("---")) { fail("directive without a following '---' document start") }
+                if failed {
+                    going = false
+                } else {
+                if (curIndent < 0) && !atMarker {
+                    going = false
+                } else {
+                    if atMarker && looking("...") {
+                        pos += 3
+                        toNextLine()
+                    } else {
+                        let explicitStart = atMarker;
+                        let root = null;
+                        if explicitStart {
+                            pos += 3
+                            skipSpaces()
+                            let c = cur();
+                            if (c == "") || (c == NL) || (c == "#") {
+                                toNextLine()
+                                lineReady = true
+                                if (!failed) && (curIndent >= 0) { root = parseNode(0 - 1) }
+                            } else {
+                                markerLine = lineStart
+                                root = parseNode(0 - 1)
+                            }
+                        } else {
+                            root = parseNode(0 - 1)
+                        }
+                        if !failed {
+                            advance()
+                            if (!failed) && (curIndent >= 0) { fail("unexpected content after the document root (bad indentation?)") }
+                        }
+                        if !failed {
+                            docs = List.cons(root, docs)
+                            count += 1
+                            if atMarker && looking("...") {
+                                pos += 3
+                                toNextLine()
+                            }
+                            lineReady = false
+                        }
+                    }
+                }
+                }
+            }
+            { docs: List.reverse(docs), count: count }
+        }
+
+        let parsed = parseStream();
+
+        // Zeile und Spalte der Fehlerstelle
+        let line = 1;
+        let lineBegin = 0;
+        let i = 0;
+        while i < errPos {
+            if text[i] == NL {
+                line += 1
+                lineBegin = i + 1
+            }
+            i += 1
+        }
+        let res = { ok: !failed, docs: parsed.docs, count: parsed.count, error: errMsg, errPos: errPos, errLine: line, errCol: errPos - lineBegin + 1, undecoded: undecoded, lossy: lossy };
+        res
+    }
+
+    fn parseAllWith(text, opts) {
+        let r = run(text, opts);
+        let docs = null;
+        let count = 0;
+        if r.ok {
+            docs = r.docs
+            count = r.count
+        }
+        { ok: r.ok, docs: docs, count: count, error: r.error, errPos: r.errPos, errLine: r.errLine, errCol: r.errCol, undecoded: r.undecoded, lossy: r.lossy }
+    }
+
+    fn parseWith(text, opts) {
+        let r = run(text, opts);
+        let ok = r.ok;
+        let err = r.error;
+        let value = null;
+        if ok {
+            if r.count > 1 {
+                ok = false
+                err = "expected a single document, found several (use parseAll)"
+            } else {
+                if r.count == 1 { value = List.get(r.docs, 0) }
+            }
+        }
+        { ok: ok, value: value, error: err, errPos: r.errPos, errLine: r.errLine, errCol: r.errCol, undecoded: r.undecoded, lossy: r.lossy }
+    }
+
+    fn parse(text) { parseWith(text, null) }
+    fn parseAll(text) { parseAllWith(text, null) }
+
+    {
+        parse: parse,
+        parseAll: parseAll,
+        parseWith: parseWith,
+        parseAllWith: parseAllWith,
+        get: get,
+        getOr: getOr,
+        has: has,
+        toText: toText,
+    }
+}
+const Yaml = flingYamlModule();

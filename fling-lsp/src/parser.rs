@@ -14,7 +14,17 @@ pub struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
     pub diags: Vec<Diag>,
+    depth: usize,
+    depth_reported: bool,
+    chain_reported: bool,
 }
+
+/// Same limit as the interpreter's expression nesting guard.
+const MAX_DEPTH: usize = 256;
+
+/// Longest operator / call / member chain (`a + b + c ...`, `f()()()`,
+/// `a.b.c`) that is parsed. Keeps the AST depth bounded for the analysis.
+const MAX_CHAIN: usize = 10_000;
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: &'a [Token]) -> Self {
@@ -22,6 +32,9 @@ impl<'a> Parser<'a> {
             tokens,
             pos: 0,
             diags: Vec::new(),
+            depth: 0,
+            depth_reported: false,
+            chain_reported: false,
         }
     }
 
@@ -121,11 +134,30 @@ impl<'a> Parser<'a> {
     // ---- statements ------------------------------------------------------
 
     fn parse_stmt(&mut self) -> Stmt {
+        if self.too_deep() {
+            let span = self.cur().span;
+            if !self.is_eof() {
+                self.advance();
+            }
+            return Stmt::Error(span);
+        }
+        self.depth += 1;
+        let s = self.parse_stmt_inner();
+        self.depth -= 1;
+        s
+    }
+
+    fn parse_stmt_inner(&mut self) -> Stmt {
         match self.peek_kind() {
             TokenKind::Let | TokenKind::Const => self.parse_var_decl(),
             TokenKind::Fn => self.parse_fn_decl(),
             TokenKind::If => self.parse_if_stmt(),
             TokenKind::While => self.parse_while_stmt(),
+            TokenKind::Semicolon => {
+                // `;` is accepted anywhere and does nothing.
+                let span = self.advance().span;
+                Stmt::Empty(span)
+            }
             _ => self.parse_expr_stmt(),
         }
     }
@@ -309,41 +341,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr_stmt(&mut self) -> Stmt {
-        let start_tok = self.cur().clone();
-        if matches!(start_tok.kind, TokenKind::Semicolon) {
-            // A lone ';' with nothing before it: same "superfluous semicolon"
-            // family of bug (B14) -- the reference parser chokes on it.
-            self.diags.push(
-                Diag::warning(
-                    start_tok.span,
-                    "unexpected ';' -- Fling only expects ';' after 'let'/'const' declarations",
-                )
-                .with_code("B14"),
-            );
-            self.advance();
-            return Stmt::Error(start_tok.span);
-        }
+        // A trailing `;` is *not* part of the statement: the interpreter
+        // simply skips it as an empty statement (see `parse_stmt`).
         let expr = self.parse_expression();
-        let mut span = expr.span();
-        let mut trailing_semicolon = None;
-        if self.check(&TokenKind::Semicolon) {
-            let tok = self.advance();
-            self.diags.push(
-                Diag::warning(
-                    tok.span,
-                    "superfluous ';' after expression statement -- the reference interpreter does \
-                     not consume this token and treats it as a syntax error on the next statement (bug B14); remove it",
-                )
-                .with_code("B14"),
-            );
-            trailing_semicolon = Some(tok.span);
-            span = Span::new(span.start, tok.span.end);
-        }
-        Stmt::ExprStmt(ExprStmt {
-            expr,
-            span,
-            trailing_semicolon,
-        })
+        let span = expr.span();
+        Stmt::ExprStmt(ExprStmt { expr, span })
     }
 
     // ---- expressions (precedence climbing, spec 3.4) --------------------
@@ -352,7 +354,53 @@ impl<'a> Parser<'a> {
         self.parse_assignment()
     }
 
+    /// Returns true (and reports once) if a chain got longer than `MAX_CHAIN`.
+    fn chain_exceeded(&mut self, n: usize) -> bool {
+        if n < MAX_CHAIN {
+            return false;
+        }
+        if !self.chain_reported {
+            self.chain_reported = true;
+            let span = self.cur().span;
+            self.diags.push(
+                Diag::error(span, "expression chain too long (limit 10000) -- split it up")
+                    .with_code("depth"),
+            );
+        }
+        true
+    }
+
+    /// Returns true (and reports once) if the nesting limit is exceeded.
+    fn too_deep(&mut self) -> bool {
+        if self.depth < MAX_DEPTH {
+            return false;
+        }
+        if !self.depth_reported {
+            self.depth_reported = true;
+            let span = self.cur().span;
+            self.diags.push(
+                Diag::error(span, "code nested too deeply (limit 256) -- the interpreter aborts here")
+                    .with_code("depth"),
+            );
+        }
+        true
+    }
+
     fn parse_assignment(&mut self) -> Expr {
+        if self.too_deep() {
+            let span = self.cur().span;
+            if !self.is_eof() {
+                self.advance();
+            }
+            return Expr::Error(span);
+        }
+        self.depth += 1;
+        let e = self.parse_assignment_inner();
+        self.depth -= 1;
+        e
+    }
+
+    fn parse_assignment_inner(&mut self) -> Expr {
         let left = self.parse_logical();
         if self.check(&TokenKind::Equals) {
             self.advance();
@@ -389,13 +437,36 @@ impl<'a> Parser<'a> {
 
     fn parse_logical(&mut self) -> Expr {
         let mut left = self.parse_comparison();
+        let mut first_op: Option<LogicalOp> = None;
+        let mut warned = false;
+        let mut chain = 0usize;
         loop {
+            chain += 1;
+            if self.chain_exceeded(chain) {
+                break;
+            }
             let op = match self.peek_kind() {
                 TokenKind::AndAnd => LogicalOp::And,
                 TokenKind::OrOr => LogicalOp::Or,
                 _ => break,
             };
             let op_span = self.advance().span;
+            match first_op {
+                None => first_op = Some(op),
+                Some(f) if f != op && !warned => {
+                    warned = true;
+                    self.diags.push(
+                        Diag::warning(
+                            op_span,
+                            "`&&` and `||` have the same precedence and are evaluated strictly \
+                             left to right (and neither short-circuits); add parentheses to make the \
+                             grouping explicit",
+                        )
+                        .with_code("mixed-logical"),
+                    );
+                }
+                _ => {}
+            }
             let right = self.parse_comparison();
             let span = Span::new(left.span().start, right.span().end);
             left = Expr::Logical {
@@ -411,14 +482,19 @@ impl<'a> Parser<'a> {
 
     fn parse_comparison(&mut self) -> Expr {
         let mut left = self.parse_additive();
+        let mut chain = 0usize;
         loop {
+            chain += 1;
+            if self.chain_exceeded(chain) {
+                break;
+            }
             let op = match self.peek_kind() {
                 TokenKind::EqEq => BinaryOp::EqEq,
                 TokenKind::NotEq => BinaryOp::NotEq,
                 TokenKind::Lt => BinaryOp::Lt,
                 TokenKind::Gt => BinaryOp::Gt,
-                TokenKind::Le => BinaryOp::Le,
-                TokenKind::Ge => BinaryOp::Ge,
+                TokenKind::Le | TokenKind::EqLt => BinaryOp::Le,
+                TokenKind::Ge | TokenKind::EqGt => BinaryOp::Ge,
                 _ => break,
             };
             let op_span = self.advance().span;
@@ -437,7 +513,12 @@ impl<'a> Parser<'a> {
 
     fn parse_additive(&mut self) -> Expr {
         let mut left = self.parse_multiplicative();
+        let mut chain = 0usize;
         loop {
+            chain += 1;
+            if self.chain_exceeded(chain) {
+                break;
+            }
             let op = match self.peek_kind() {
                 TokenKind::Plus => BinaryOp::Add,
                 TokenKind::Minus => BinaryOp::Sub,
@@ -459,7 +540,12 @@ impl<'a> Parser<'a> {
 
     fn parse_multiplicative(&mut self) -> Expr {
         let mut left = self.parse_unary();
+        let mut chain = 0usize;
         loop {
+            chain += 1;
+            if self.chain_exceeded(chain) {
+                break;
+            }
             let op = match self.peek_kind() {
                 TokenKind::Star => BinaryOp::Mul,
                 TokenKind::Slash => BinaryOp::Div,
@@ -481,6 +567,20 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary(&mut self) -> Expr {
+        if self.too_deep() {
+            let span = self.cur().span;
+            if !self.is_eof() {
+                self.advance();
+            }
+            return Expr::Error(span);
+        }
+        self.depth += 1;
+        let e = self.parse_unary_inner();
+        self.depth -= 1;
+        e
+    }
+
+    fn parse_unary_inner(&mut self) -> Expr {
         let op = match self.peek_kind() {
             TokenKind::Bang => Some(UnaryOp::Not),
             TokenKind::Minus => Some(UnaryOp::Neg),
@@ -505,9 +605,13 @@ impl<'a> Parser<'a> {
         if self.check(&TokenKind::OpenParen) {
             // First call, then keep wrapping further immediate `(...)`
             // chains (currying: f()()), but NOT further `.`/`[...]` access
-            // -- that's the "no member access after call" limitation
-            // (spec 3.5, bug B13).
+            // -- that's the "no member access after call" limitation.
+            let mut chain = 0usize;
             while self.check(&TokenKind::OpenParen) {
+                chain += 1;
+                if self.chain_exceeded(chain) {
+                    break;
+                }
                 let (args, args_end) = self.parse_args();
                 let call_span = Span::new(expr.span().start, args_end);
                 expr = Expr::Call {
@@ -516,7 +620,7 @@ impl<'a> Parser<'a> {
                     span: call_span,
                 };
             }
-            // If a '.' or '[' follows a call, that's unsupported (B13): flag
+            // If a '.' or '[' follows a call, that's unsupported: flag
             // it, but still consume it into the AST (as a Member node) so a
             // single mistake doesn't cascade into a second, confusing
             // "unexpected token" error on the next statement.
@@ -525,11 +629,11 @@ impl<'a> Parser<'a> {
                 self.diags.push(
                     Diag::error(
                         tok.span,
-                        "member/index access after a function call is not supported by Fling \
-                         (e.g. `foo().bar` or `foo()[0]`); only member access *before* the call \
-                         works, such as `obj.method()` (bug B13)",
+                        "member/index access after a function call is a syntax error in Fling \
+                         (e.g. `foo().bar` or `foo()[0]`); store the result in a variable first \
+                         (`let r = foo(); r.bar`)",
                     )
-                    .with_code("B13"),
+                    .with_code("call-member"),
                 );
                 expr = self.parse_member_chain(expr);
             }
@@ -555,25 +659,36 @@ impl<'a> Parser<'a> {
 
     fn parse_member(&mut self) -> Expr {
         let expr = self.parse_primary();
+        // The interpreter returns an object literal right away: no `.`/`[`
+        // chain is parsed after it.
+        if matches!(expr, Expr::ObjectLiteral { .. }) {
+            return expr;
+        }
         self.parse_member_chain(expr)
     }
 
     fn parse_member_chain(&mut self, mut expr: Expr) -> Expr {
+        let mut chain = 0usize;
         loop {
+            chain += 1;
+            if self.chain_exceeded(chain) {
+                break;
+            }
             if self.check(&TokenKind::Dot) {
                 let dot_span = self.advance().span;
                 if let TokenKind::Number(_) = self.peek_kind() {
                     // `3.14`-shaped input: the lexer tokenizes this as
-                    // Number Dot Number with no float support (bug B2).
+                    // Number Dot Number with no float support.
                     let ntok = self.cur().clone();
                     self.diags.push(
                         Diag::error(
                             Span::new(dot_span.start, ntok.span.end),
                             "decimal-point number literals are not supported: the lexer tokenizes \
                              this as separate integer tokens split by '.', and the parser then \
-                             expects an identifier (for member access) after '.', not a number (bug B2)",
+                             expects an identifier (for member access) after '.', not a number; write fractions \
+                             as a division, e.g. `314 / 100`",
                         )
-                        .with_code("B2"),
+                        .with_code("decimal-literal"),
                     );
                     self.advance();
                     let full_span = Span::new(expr.span().start, ntok.span.end);
@@ -707,11 +822,13 @@ impl<'a> Parser<'a> {
                 None => break,
             };
             let mut value = None;
+            let mut shorthand = true;
             let mut end = key_span.end;
             if self.matches(&TokenKind::Colon) {
                 let v = self.parse_expression();
                 end = v.span().end;
                 value = Some(v);
+                shorthand = false;
             }
             properties.push(Property {
                 key,
@@ -725,6 +842,16 @@ impl<'a> Parser<'a> {
                     self.advance();
                 }
             } else {
+                if shorthand && self.check(&TokenKind::CloseCurly) {
+                    self.diags.push(
+                        Diag::error(
+                            key_span,
+                            "shorthand property needs a following comma, otherwise the interpreter \
+                             expects ':' -- write `{ a, }` or `{ a: a }`",
+                        )
+                        .with_code("shorthand-comma"),
+                    );
+                }
                 break;
             }
         }

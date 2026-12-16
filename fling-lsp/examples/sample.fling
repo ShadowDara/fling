@@ -1,3 +1,4 @@
+import("@std")
 let x = 10;
 const y = 20;
 
@@ -26,7 +27,8 @@ print(obj.name);
 let ergebnis = add(x, y);
 print(ergebnis);
 
-let bad = "a" + "b";
+let joined = "a" + "b";
+let bad = "a" + 1;
 y = 5;
 let z = obj[unknownVar];
 foo().bar;
@@ -34,3 +36,4 @@ if x > 0 { } else if y > 0 { }
 let dup = 1;
 let dup = 2;
 print(w);
+print(Math.sqrt(16), Math.nope);

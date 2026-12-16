@@ -2,6 +2,9 @@
 //! pipeline up to the LSP protocol (diagnostics, hover, go-to-definition,
 //! find-references, completion).
 
+use std::path::PathBuf;
+use std::sync::RwLock;
+
 use dashmap::DashMap;
 use tower_lsp::jsonrpc::Result as RpcResult;
 use tower_lsp::lsp_types::*;
@@ -11,7 +14,9 @@ use crate::analysis::{self, Analysis, SimpleType, SymbolKind};
 use crate::ast::Program;
 use crate::diagnostics::{Diag, Severity};
 use crate::lexer::{self, Pos, Span};
+use crate::imports::FsResolver;
 use crate::parser;
+use crate::stdlib;
 
 pub struct Document {
     pub text: String,
@@ -23,6 +28,8 @@ pub struct Document {
 pub struct Backend {
     pub client: Client,
     pub docs: DashMap<Url, Document>,
+    /// Workspace folders, used to resolve `import("file")`.
+    pub roots: RwLock<Vec<PathBuf>>,
 }
 
 impl Backend {
@@ -30,10 +37,25 @@ impl Backend {
         Backend {
             client,
             docs: DashMap::new(),
+            roots: RwLock::new(Vec::new()),
         }
     }
 
-    fn analyze_text(text: &str) -> Document {
+    fn resolver_for(&self, uri: &Url) -> FsResolver {
+        let roots = self.roots.read().map(|r| r.clone()).unwrap_or_default();
+        let open_docs = self
+            .docs
+            .iter()
+            .filter_map(|e| {
+                let p = e.key().to_file_path().ok()?;
+                Some((std::fs::canonicalize(&p).unwrap_or(p), e.value().text.clone()))
+            })
+            .collect();
+        let doc_path = uri.to_file_path().ok();
+        FsResolver::new(roots, doc_path.as_deref(), open_docs)
+    }
+
+    fn analyze_text(text: &str, resolver: &FsResolver) -> Document {
         let lex = lexer::tokenize(text);
         let (program, mut diags) = parser::parse(&lex.tokens);
 
@@ -45,7 +67,7 @@ impl Backend {
         }
 
         let file_span = whole_file_span(text);
-        let analysis = analysis::analyze(&program, file_span);
+        let analysis = analysis::analyze_with(&program, file_span, resolver);
 
         let mut all = diags;
         all.extend(analysis.diags.clone());
@@ -80,25 +102,27 @@ impl Backend {
     }
 
     async fn on_change(&self, uri: Url, text: String) {
-        let doc = Self::analyze_text(&text);
+        let resolver = self.resolver_for(&uri);
+        let doc = Self::analyze_text(&text, &resolver);
         self.publish(uri.clone(), &doc).await;
         self.docs.insert(uri, doc);
     }
-}
 
-fn whole_file_span(text: &str) -> Span {
-    let mut line = 0u32;
-    let mut col = 0u32;
-    for c in text.chars() {
-        if c == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += 1;
+    /// Re-analyzes every open document (e.g. after a file they may import
+    /// was saved).
+    async fn reanalyze_all(&self) {
+        let open: Vec<(Url, String)> = self
+            .docs
+            .iter()
+            .map(|e| (e.key().clone(), e.value().text.clone()))
+            .collect();
+        for (uri, text) in open {
+            self.on_change(uri, text).await;
         }
     }
-    Span::new(Pos { line: 0, col: 0 }, Pos { line, col })
 }
+
+use crate::imports::whole_file_span;
 
 fn span_to_range(span: Span) -> Range {
     Range {
@@ -127,7 +151,20 @@ fn span_contains(span: Span, pos: Pos) -> bool {
 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
-    async fn initialize(&self, _: InitializeParams) -> RpcResult<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> RpcResult<InitializeResult> {
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Some(folders) = &params.workspace_folders {
+            roots.extend(folders.iter().filter_map(|f| f.uri.to_file_path().ok()));
+        }
+        if roots.is_empty() {
+            #[allow(deprecated)]
+            if let Some(root) = params.root_uri.as_ref().and_then(|u| u.to_file_path().ok()) {
+                roots.push(root);
+            }
+        }
+        if let Ok(mut r) = self.roots.write() {
+            *r = roots;
+        }
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
@@ -137,7 +174,7 @@ impl LanguageServer for Backend {
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
-                    trigger_characters: Some(vec![".".to_string()]),
+                    trigger_characters: Some(vec![".".to_string(), "\"".to_string(), "@".to_string()]),
                     ..Default::default()
                 }),
                 document_symbol_provider: Some(OneOf::Left(true)),
@@ -189,7 +226,10 @@ impl LanguageServer for Backend {
             .await;
     }
 
-    async fn did_save(&self, _: DidSaveTextDocumentParams) {}
+    async fn did_save(&self, _: DidSaveTextDocumentParams) {
+        // An imported file may have changed on disk.
+        self.reanalyze_all().await;
+    }
 
     async fn hover(&self, params: HoverParams) -> RpcResult<Option<Hover>> {
         let uri = params.text_document_position_params.text_document.uri;
@@ -225,51 +265,7 @@ impl LanguageServer for Backend {
         if let Some((u, _)) = best {
             if let Some(sym_id) = u.symbol {
                 let sym = &doc.analysis.symbols[sym_id];
-                let mut value = String::new();
-                match sym.kind {
-                    SymbolKind::Function => {
-                        let params = sym.params.clone().unwrap_or_default().join(", ");
-                        value.push_str(&format!("```fling\nfn {}({params}) {{ ... }}\n```\n\n", sym.name));
-                        value.push_str(
-                            "Fling has no `return` keyword: the function's result is the value \
-                             of its **last statement**, or -- if that's `Null` -- the value of a \
-                             variable named `result` if one exists in its scope (spec 6.5).",
-                        );
-                    }
-                    SymbolKind::Global => {
-                        value.push_str(&format!("**`{}`** -- built-in global", sym.name));
-                        if sym.name == "print" {
-                            value.push_str(
-                                "\n\nVariadic; prints all arguments space-separated to stdout. \
-                                 Arrays print as `Can not print <array>` and objects print as \
-                                 `<object>` -- neither is expanded.",
-                            );
-                        } else {
-                            value.push_str(
-                                "\n\nNot a keyword -- this is a predeclared constant in the \
-                                 global scope and *can* be shadowed by an inner `let`/`const` \
-                                 with the same name (bug B11).",
-                            );
-                        }
-                    }
-                    _ => {
-                        value.push_str(&format!("**`{}`**: {}", sym.name, sym.kind.label()));
-                        if sym.simple_type != SimpleType::Unknown {
-                            value.push_str(&format!(
-                                "\n\n*(usage suggests type: {})*",
-                                sym.simple_type.label()
-                            ));
-                        }
-                        if let Some(keys) = &sym.object_keys {
-                            if !keys.is_empty() {
-                                value.push_str(&format!(
-                                    "\n\nKnown properties: `{}`",
-                                    keys.join("`, `")
-                                ));
-                            }
-                        }
-                    }
-                }
+                let value = symbol_hover(sym);
                 return Ok(Some(Hover {
                     contents: HoverContents::Markup(MarkupContent {
                         kind: MarkupKind::Markdown,
@@ -296,8 +292,18 @@ impl LanguageServer for Backend {
             if span_contains(u.span, pos) {
                 if let Some(sym_id) = u.symbol {
                     let sym = &doc.analysis.symbols[sym_id];
-                    if sym.decl_span == Span::default() {
-                        // built-in global: no source location
+                    if let Some(origin) = &sym.origin {
+                        // Declared in another file.
+                        if let Ok(target) = Url::from_file_path(&origin.path) {
+                            return Ok(Some(GotoDefinitionResponse::Scalar(Location {
+                                uri: target,
+                                range: span_to_range(origin.span),
+                            })));
+                        }
+                        return Ok(None);
+                    }
+                    if sym.imported || sym.decl_span == Span::default() {
+                        // built-in global or std module name: no source location
                         return Ok(None);
                     }
                     let loc = Location {
@@ -348,21 +354,44 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        if in_import_string(&doc.text, pos) {
+            let items = stdlib::MODULES
+                .iter()
+                .map(|m| CompletionItem {
+                    label: m.name.to_string(),
+                    kind: Some(CompletionItemKind::MODULE),
+                    detail: Some("standard module".into()),
+                    documentation: Some(Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: m.doc.to_string(),
+                    })),
+                    ..Default::default()
+                })
+                .collect();
+            return Ok(Some(CompletionResponse::Array(items)));
+        }
+
         let dot_prefix = identifier_before_dot(&doc.text, pos);
 
         if let Some(name) = dot_prefix {
             let scope = analysis::scope_at(&doc.analysis.containers, pos, 0);
-            let mut items = vec![CompletionItem {
-                label: "length".into(),
-                kind: Some(CompletionItemKind::PROPERTY),
-                detail: Some("Array/String length (the only supported property)".into()),
-                ..Default::default()
-            }];
             let sym_id = doc
                 .analysis
                 .scopes
                 .get(scope)
                 .and_then(|_| resolve_in_chain(&doc.analysis, &name, scope));
+            let exact = sym_id
+                .map(|id| doc.analysis.symbols[id].members_exact)
+                .unwrap_or(false);
+            let mut items = Vec::new();
+            if !exact {
+                items.push(CompletionItem {
+                    label: "length".into(),
+                    kind: Some(CompletionItemKind::PROPERTY),
+                    detail: Some("Array/String length".into()),
+                    ..Default::default()
+                });
+            }
             if let Some(id) = sym_id {
                 if let Some(keys) = &doc.analysis.symbols[id].object_keys {
                     for k in keys {
@@ -404,10 +433,20 @@ impl LanguageServer for Backend {
                         SymbolKind::Global => CompletionItemKind::CONSTANT,
                         SymbolKind::Let => CompletionItemKind::VARIABLE,
                     };
+                    let detail = match &sym.imported_from {
+                        Some(from) => format!("{} (from {from})", sym.kind.label()),
+                        None => sym.kind.label().to_string(),
+                    };
                     items.push(CompletionItem {
                         label: name.clone(),
                         kind: Some(kind),
-                        detail: Some(sym.kind.label().to_string()),
+                        detail: Some(detail),
+                        documentation: sym.doc.clone().map(|d| {
+                            Documentation::MarkupContent(MarkupContent {
+                                kind: MarkupKind::Markdown,
+                                value: d,
+                            })
+                        }),
                         ..Default::default()
                     });
                 }
@@ -440,7 +479,7 @@ impl LanguageServer for Backend {
                 Let | Const | Fn | If | Else | While => Some(TT_KEYWORD),
                 String(_) => Some(TT_STRING),
                 Number(_) => Some(TT_NUMBER),
-                Equals | EqEq | NotEq | Lt | Gt | Le | Ge | Plus | Minus | Star | Slash
+                Equals | EqEq | NotEq | Lt | Gt | Le | Ge | EqLt | EqGt | Plus | Minus | Star | Slash
                 | Percent | Bang | AndAnd | OrOr | PlusEq | MinusEq | StarEq | SlashEq
                 | PercentEq => Some(TT_OPERATOR),
                 _ => None,
@@ -464,7 +503,7 @@ impl LanguageServer for Backend {
                 SymbolKind::Const => (TT_VARIABLE, MOD_READONLY),
                 SymbolKind::Let => (TT_VARIABLE, 0),
                 SymbolKind::Global => {
-                    if sym.name == "print" {
+                    if sym.name == "print" || sym.name == "import" {
                         (TT_FUNCTION, 0)
                     } else {
                         (TT_KEYWORD, 0) // true / false / null
@@ -534,7 +573,7 @@ impl LanguageServer for Backend {
             .analysis
             .symbols
             .iter()
-            .filter(|s| !matches!(s.kind, SymbolKind::Global | SymbolKind::Param))
+            .filter(|s| !s.imported && !matches!(s.kind, SymbolKind::Global | SymbolKind::Param))
             .map(|s| SymbolInformation {
                 name: s.name.clone(),
                 kind: match s.kind {
@@ -553,6 +592,70 @@ impl LanguageServer for Backend {
             .collect();
         Ok(Some(DocumentSymbolResponse::Flat(symbols)))
     }
+}
+
+fn symbol_hover(sym: &analysis::Symbol) -> String {
+    let mut value = String::new();
+    match sym.kind {
+        SymbolKind::Function => {
+            match &sym.params {
+                Some(p) => value.push_str(&format!(
+                    "```fling\nfn {}({}) {{ ... }}\n```\n\n",
+                    sym.name,
+                    p.join(", ")
+                )),
+                None if sym.imported => {
+                    value.push_str(&format!("```fling\nfn {}(...)\n```\n\n", sym.name))
+                }
+                None => value.push_str(&format!("```fling\nfn {}() {{ ... }}\n```\n\n", sym.name)),
+            }
+            if !sym.imported {
+                value.push_str(
+                    "Fling has no `return` keyword: the function's result is the value \
+                     of its **last statement**, or -- if that's `null` -- the value of a \
+                     variable named `result` if one exists in its scope.",
+                );
+            }
+        }
+        SymbolKind::Global => {
+            value.push_str(&format!("**`{}`** -- built-in global", sym.name));
+            match sym.name.as_str() {
+                "print" => value.push_str(
+                    "\n\nVariadic; prints all arguments separated by a space, **without** a \
+                     trailing newline (`println` from `import(\"@base\")` adds one). Strings are \
+                     printed raw at top level and in quotes inside arrays/objects.",
+                ),
+                "import" => value.push_str(
+                    "\n\n`import(\"file.fling\")` runs a file in the caller's scope, once per \
+                     process, relative to the working directory. `import(\"@std\")` and the other \
+                     `@...` names load the standard library (`@base`, `@std`, `@std_json`, \
+                     `@std_color`, `@std_file`, `@std_ini`, `@std_plain`, `@std_arg`).",
+                ),
+                _ => value.push_str(
+                    "\n\nNot a keyword -- a predeclared constant in the global scope.",
+                ),
+            }
+        }
+        _ => {
+            value.push_str(&format!("**`{}`**: {}", sym.name, sym.kind.label()));
+            if sym.simple_type != SimpleType::Unknown {
+                value.push_str(&format!("\n\n*(type: {})*", sym.simple_type.label()));
+            }
+            if let Some(keys) = &sym.object_keys {
+                if !keys.is_empty() {
+                    let label = if sym.members_exact { "Members" } else { "Known properties" };
+                    value.push_str(&format!("\n\n{label}: `{}`", keys.join("`, `")));
+                }
+            }
+        }
+    }
+    if let Some(from) = &sym.imported_from {
+        value.push_str(&format!("\n\n*imported from `{from}`*"));
+    }
+    if let Some(doc) = &sym.doc {
+        value.push_str(&format!("\n\n{doc}"));
+    }
+    value
 }
 
 // tower-lsp's SymbolKind clashes in name with our own analysis::SymbolKind;
@@ -624,4 +727,17 @@ fn identifier_before_dot(text: &str, pos: Pos) -> Option<String> {
     } else {
         Some(ident)
     }
+}
+
+/// True if the cursor is inside the string literal of `import("...`.
+fn in_import_string(text: &str, pos: Pos) -> bool {
+    let Some(line) = text.lines().nth(pos.line as usize) else {
+        return false;
+    };
+    let before: String = line.chars().take(pos.col as usize).collect();
+    let Some(idx) = before.rfind("import(\"") else {
+        return false;
+    };
+    let rest = &before[idx + "import(\"".len()..];
+    !rest.contains('"')
 }

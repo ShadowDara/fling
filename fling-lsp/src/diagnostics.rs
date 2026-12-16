@@ -13,9 +13,8 @@ pub struct Diag {
     pub span: Span,
     pub severity: Severity,
     pub message: String,
-    /// Short machine-readable code, e.g. "B1", "B14", "syntax", ... used so
-    /// tests / hover text can cross-reference the bug list in section 9 of
-    /// the spec.
+    /// Short machine-readable code, e.g. "syntax", "undeclared",
+    /// "call-member", ... (shown in the editor next to the message).
     pub code: Option<&'static str>,
 }
 
