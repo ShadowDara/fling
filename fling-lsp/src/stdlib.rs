@@ -202,6 +202,26 @@ pub const MODULES: &[Module] = &[
             "Command line arguments of the running script.",
         )],
     },
+    Module {
+        name: "@std_toml",
+        deps: &[],
+        doc: "",
+        exports: &[obj(
+            "Toml",
+            &[],
+            "Reader for toml.",
+        )],
+    },
+    Module {
+        name: "@std_yaml",
+        deps: &[],
+        doc: "",
+        exports: &[obj(
+            "YAML",
+            &[],
+            "Reader for yaml.",
+        )],
+    }
 ];
 
 pub fn find(name: &str) -> Option<&'static Module> {
