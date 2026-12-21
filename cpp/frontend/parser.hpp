@@ -73,6 +73,9 @@ namespace fling
             // Parse While statement
             std::unique_ptr<fling::ast::Stmt> parse_while_statement();
 
+            // Parser for statement
+            std::unique_ptr<fling::ast::Stmt> parse_for_statement();
+
             // Function to parse a Function Declaration
             std::unique_ptr<fling::ast::Stmt> parse_fn_declaration();
 

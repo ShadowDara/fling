@@ -2,7 +2,9 @@
 
 #include "parser.hpp"
 #include "errors.hpp"
+#include "frontend/ast.hpp"
 #include "lexer.hpp"
+#include <memory>
 
 using namespace std;
 using namespace fling;
@@ -18,8 +20,7 @@ namespace fling
         // Function to check if end of file is reached
         bool Parser::not_eof()
         {
-            return tokenIndex < tokens.size()
-                && tokens[tokenIndex].type != lexer::TokenType::Eof;
+            return tokenIndex < tokens.size() && tokens[tokenIndex].type != lexer::TokenType::Eof;
         }
 
         // Function to get the current token
@@ -96,6 +97,12 @@ namespace fling
             case (lexer::TokenType::While):
             {
                 return parse_while_statement();
+            }
+
+            // For
+            case (lexer::TokenType::For):
+            {
+                return parse_for_statement();
             }
 
             // Function
@@ -182,6 +189,44 @@ namespace fling
             auto node = std::make_unique<fling::ast::WhileStatement>();
             node->condition = std::move(condition);
             node->body = std::move(body);
+
+            return node;
+        }
+
+        // Parser for statement
+        std::unique_ptr<fling::ast::Stmt> Parser::parse_for_statement()
+        {
+            this->eat(); // eat 'for'
+
+            this->expect(lexer::TokenType::OpenParen, "Expected '(' after for statement");
+
+            bool constant = false;
+            if (this->at().type == lexer::TokenType::Const)
+            {
+                constant = true;
+                this->eat();
+            }
+
+            auto variableName = this->expect(lexer::TokenType::Identifier,
+                                             "Expected identifier for for-loop variable")
+                                    .value;
+
+            this->expect(lexer::TokenType::Colon,
+                         "Expected ':' after for-loop variable");
+
+            auto iterable = this->parse_expr();
+            this->expect(lexer::TokenType::CloseParen,
+                         "Expected ')' after for-loop header");
+
+            this->expect(lexer::TokenType::OpenCurlyBrace,
+                         "Expected '{' after for-loop header");
+            auto body = this->parse_stmt_block();
+
+            auto node = std::make_unique<fling::ast::ForStatement>();
+            node->variable = std::make_unique<ast::Identifier>(variableName);
+            node->iterable = std::move(iterable);
+            node->body = std::move(body);
+            node->constant = constant;
 
             return node;
         }

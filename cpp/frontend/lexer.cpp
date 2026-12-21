@@ -142,7 +142,8 @@ namespace fling
          */
         std::unordered_map<std::string, TokenType> KEYWORDS = {
             {"let", TokenType::Let}, {"const", TokenType::Const}, {"fn", TokenType::Fn},
-            {"if", TokenType::If},   {"else", TokenType::Else},   {"while", TokenType::While}};
+            {"if", TokenType::If},   {"else", TokenType::Else},   {"while", TokenType::While},
+            {"for", TokenType::For}};
 
         // Tokenizer
         std::vector<Token> tokenize(const std::string& sourceCode)

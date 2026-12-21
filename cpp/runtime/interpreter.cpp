@@ -65,6 +65,36 @@ namespace fling
                 return RuntimeVal::Null();
             }
 
+            // For Statement
+            case ast::NodeType::ForStatement:
+            {
+                auto &forNode = static_cast<const ast::ForStatement &>(astNode);
+                auto iterable = evaluate(*forNode.iterable, env);
+
+                if (iterable.type != RuntimeVal::Type::Array)
+                {
+                    throw std::runtime_error("For-loop iterable must be an array");
+                }
+
+                if (!forNode.variable ||
+                    forNode.variable->kind != ast::NodeType::Identifier)
+                {
+                    throw std::runtime_error("For-loop variable must be an identifier");
+                }
+
+                const auto &variable =
+                    static_cast<const ast::Identifier &>(*forNode.variable);
+
+                for (const auto &element : iterable.elements)
+                {
+                    auto iterationEnv = std::make_shared<envirment::Environment>(env);
+                    iterationEnv->declareVar(variable.symbol, element, forNode.constant);
+                    evaluate(*forNode.body, iterationEnv);
+                }
+
+                return RuntimeVal::Null();
+            }
+
             // Number Value
             case ast::NodeType::NumericLiteral:
             {

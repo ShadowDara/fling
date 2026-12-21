@@ -1,8 +1,8 @@
 {
   "name": "fling-language",
   "displayName": "Fling Language Support",
-  "description": "Syntax highlighting for the Fling scripting language",
-  "version": "0.1.0",
+  "description": "Language support for the Fling scripting language: syntax highlighting and a language server (diagnostics, hover, completion, go to definition).",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -43,7 +43,7 @@
         "fling.serverPath": {
           "type": "string",
           "default": "",
-          "description": "Pfad zu fling-lsp(.exe). Leer = mitgeliefertes Binary (server/) oder PATH."
+          "description": "Pfad zu fling-lsp(.exe). Leer = mitgeliefertes Binary (server/) oder PATH. Änderungen starten den Server neu."
         }
       }
     },
@@ -51,7 +51,13 @@
       "[fling]": {
         "editor.semanticHighlighting.enabled": true
       }
-    }
+    },
+    "commands": [
+      {
+        "command": "fling.restartServer",
+        "title": "Fling: Restart Language Server"
+      }
+    ]
   },
   "publisher": "local",
   "repository": {

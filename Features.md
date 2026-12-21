@@ -24,8 +24,13 @@ if count > 2 {
 while count > 0 {
     count -= 1
 }
+
+for (const item : ["a", "b", "c"]) {
+    print(item)
+}
 ```
-No `else if`, `for`, `break` or `continue`.
+`for (...)` iterates over arrays. The loop variable can be declared with
+`const` or without it. No `else if`, `break` or `continue`.
 
 ## Functions
 The last expression is the return value. Closures and recursion (depth 1000) work.

@@ -34,6 +34,7 @@ namespace fling
             If,
             Else,
             While,
+            For,
 
             Semicolon,     // ;
             Equals,        // =

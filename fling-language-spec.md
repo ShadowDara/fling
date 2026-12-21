@@ -1,12 +1,12 @@
 # Fling – Sprachspezifikation
 
-Stand: 14. Dezember 2026. Beschreibt das **tatsächliche** Verhalten (Grundlage für ein LSP). Fehlernummern K1–K4 siehe Fehleranalyse.
+Stand: 21. Dezember 2026. Beschreibt das **tatsächliche** Verhalten (Grundlage für ein LSP). Fehlernummern K1–K4 siehe Fehleranalyse.
 
 ## 1. Lexik
 
 - Whitespace: Leerzeichen, Tab, `\n`, `\r`. Keine automatische Semikolon-Einfügung.
 - Kommentare: `#` und `//` bis Zeilenende.
-- Keywords: `let const fn if else while`.
+- Keywords: `let const fn if else while for`.
 - Namen: `[A-Za-z_][A-Za-z0-9_]*` (nur ASCII).
 - Zahlen: nur Ziffernfolgen. Kein `3.14`, Hex oder Exponent.
 - Strings: `"…"`, Escapes `\" \\ \n \r \t`; unbekannte Escapes ergeben das Zeichen selbst. Umbrüche sind erlaubt.
@@ -18,12 +18,13 @@ Stand: 14. Dezember 2026. Beschreibt das **tatsächliche** Verhalten (Grundlage 
 
 ```ebnf
 Program    := Statement*
-Statement  := VarDecl | FnDecl | If | While | Expression | ";"
+Statement  := VarDecl | FnDecl | If | While | For | Expression | ";"
 Block      := "{" Statement* "}"
 VarDecl    := "let" Name ("=" Expression)? ";" | "const" Name "=" Expression ";"
 FnDecl     := "fn" Name "(" (Name ("," Name)*)? ")" Block
 If         := "if" Expression Block ("else" Block)?
 While      := "while" Expression Block
+For        := "for" "(" ("const")? Name ":" Expression ")" Block
 Expression := Logical (("=" | "+=" | "-=" | "*=" | "/=" | "%=") Expression)?
 Logical    := Comparison (("&&" | "||") Comparison)*
 Comparison := Additive (("==" | "!=" | "<" | ">" | "<=" | ">=" | "=<" | "=>") Additive)*
@@ -38,11 +39,13 @@ Primary    := Name | Number | String | "(" Expression ")"
 
 - Objekte: `{ a: 1, b, c: 2 }`. Schlüssel sind Namen. Kurzform `b` braucht ein folgendes Komma.
 - Nach einem Aufruf ist kein `.` oder `[…]` möglich.
-- `;` nach Ausdrücken ist überall erlaubt (auch in `if`/`while`-Blöcken und Funktionskörpern).
+- `;` nach Ausdrücken ist überall erlaubt (auch in `if`/`while`/`for`-Blöcken und Funktionskörpern).
 
 ## 3. Semantik
 
-**Scopes:** lexikalisch. Neuer Scope pro Funktionsaufruf und `while`-Durchlauf, nicht bei `if`/`else`.
+**Scopes:** lexikalisch. Neuer Scope pro Funktionsaufruf, `while`-Durchlauf und `for`-Durchlauf, nicht bei `if`/`else`.
+
+**For-Schleifen:** `for (const item : array)` und `for (item : array)` iterieren über ein Array. Der Ausdruck nach `:` wird einmal ausgewertet. `const` macht die Schleifenvariable in jedem Durchlauf konstant; ohne `const` ist sie veränderbar. Ein nicht-array Wert ist ein Laufzeitfehler.
 
 **Variablen:** Redeklaration im selben Scope wirft einen Fehler. Undefinierter Name und Zuweisung an `const` geben nur eine Meldung aus und liefern `null`. `true`, `false`, `null`, `print`, `import` sind vordeklarierte Konstanten.
 

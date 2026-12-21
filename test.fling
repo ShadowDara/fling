@@ -1,0 +1,10 @@
+import("@base")
+
+fn main(files) {
+    for (const e : files)
+    {
+        println(e)
+    }
+}
+
+main(["1", "2", "3"])

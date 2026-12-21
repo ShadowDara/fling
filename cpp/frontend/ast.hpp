@@ -1,20 +1,20 @@
 /**
  * @file ast.hpp
  * @brief Abstract Syntax Tree (AST) Definition for the Fling Language
- * 
+ *
  * This module defines the structure of the Abstract Syntax Tree, which is an
  * intermediate representation of the source code created after parsing.
- * 
+ *
  * COMPILATION PIPELINE:
  * 1. Source Code ──(Lexer)──> Tokens
  * 2. Tokens ──(Parser)──> AST ──(This File)
  * 3. AST ──(Interpreter)──> Runtime Values
- * 
+ *
  * The AST is a tree-like structure where:
  * - Each node represents a language construct (statement or expression)
  * - Child nodes represent components of that construct
  * - The interpreter walks this tree to execute the program
- * 
+ *
  * HIERARCHY:
  * - Stmt (base class for all statements and expressions)
  *   ├─ Program (root node containing all statements)
@@ -31,11 +31,11 @@
 
 #pragma once
 
+#include <memory>
+#include <ostream>
+#include <string>
 #include <string_view>
 #include <vector>
-#include <string>
-#include <ostream>
-#include <memory>
 
 namespace fling
 {
@@ -55,31 +55,31 @@ namespace fling
         /**
          * @enum NodeType
          * @brief Enumeration of all possible AST node types in the Fling language
-         * 
+         *
          * Each NodeType represents a different language construct. The type is stored
          * in every AST node to allow the interpreter to know how to handle it.
-         * 
+         *
          * CATEGORIES:
-         * 
+         *
          * STATEMENTS (Top-level constructs that produce effects):
          * - Program: Root node, contains all statements in a program
          * - VarDeclaration: Variable declaration (let/const x = ...)
          * - FunctionDeclaration: Function definition (fn name(params) { body })
-         * 
+         *
          * EXPRESSIONS (Constructs that evaluate to values):
          * - Literal Expressions: Values directly in code
          *   - NumericLiteral: Number like 42, 3.14
          *   - StringLiteral: Text like "hello"
          *   - ObjectLiteral: Object {...}
          *   - ArrayLiteral: Array [...]
-         * 
+         *
          * - Compound Expressions: Combine other values/expressions
          *   - Identifier: Variable/function reference
          *   - BinaryExpr: Operation like x + y, a * b
          *   - CallExpr: Function call like func(args)
          *   - MemberExpr: Property access like obj.prop or arr[0]
          *   - AssignmentExpr: Assignment like x = value
-         * 
+         *
          * - Helper Types:
          *   - Property: Key-value pair in object literals
          */
@@ -91,6 +91,7 @@ namespace fling
             FunctionDeckaration,
             IfStatement,
             WhileStatement,
+            ForStatement,
 
             // EXPRESSIONS
             AssignmentExpr,
@@ -116,7 +117,7 @@ namespace fling
             MultiplyEquals,
             DivideEquals,
             ModuloEquals,
-		};
+        };
 
         // Nodetype toString
         std::string toString(NodeType type);
@@ -124,18 +125,18 @@ namespace fling
         /**
          * @class Stmt
          * @brief Base class for all AST nodes (statements and expressions)
-         * 
+         *
          * This is the root of the AST node hierarchy. Every node in the abstract
          * syntax tree inherits from this class and must implement:
          * - A NodeType identifier (stored in 'kind')
          * - toString() method for debugging/printing
          * - clone() method for deep copying the node
-         * 
+         *
          * USAGE PATTERN:
          * The interpreter walks the AST by checking the 'kind' field and then
          * safely casting to the appropriate derived type, knowing it's safe because
          * the kind matches the actual type.
-         * 
+         *
          * Example in interpreter:
          *   if (node.kind == NodeType::NumericLiteral) {
          *       auto& numNode = static_cast<const NumericLiteral&>(node);
@@ -144,7 +145,7 @@ namespace fling
          */
         struct Stmt
         {
-            NodeType kind;  ///< Identifies what type of AST node this is
+            NodeType kind; ///< Identifies what type of AST node this is
 
             explicit Stmt(NodeType kind) : kind(kind) {}
             virtual ~Stmt() = default;
@@ -169,7 +170,7 @@ namespace fling
             {
                 std::string out = indentStr(indent) + "Program:\n";
 
-                for (const auto &stmt : body)
+                for (const auto& stmt : body)
                 {
                     out += stmt->toString(indent + 2);
                     // Add newline After each statement
@@ -180,17 +181,17 @@ namespace fling
             }
 
             Program() : Stmt(NodeType::Program) {} // Liste von Statements
-            Program(Program &&) = default;
-            Program &operator=(Program &&) = default;
-            Program(const Program &) = delete;
-            Program &operator=(const Program &) = delete;
+            Program(Program&&) = default;
+            Program& operator=(Program&&) = default;
+            Program(const Program&) = delete;
+            Program& operator=(const Program&) = delete;
 
             // Clone Function
             std::unique_ptr<Stmt> clone() const override
             {
                 auto p = std::make_unique<Program>();
 
-                for (const auto &stmt : body)
+                for (const auto& stmt : body)
                 {
                     p->body.push_back(stmt->clone());
                 }
@@ -217,13 +218,13 @@ namespace fling
         {
             std::unique_ptr<ast::Expr> assignme;
             std::unique_ptr<ast::Expr> value;
-			AssignmentOperator op = AssignmentOperator::Equals;
+            AssignmentOperator op = AssignmentOperator::Equals;
 
             AssignmentExpr() : Expr(NodeType::AssignmentExpr) {}
-            AssignmentExpr(AssignmentExpr &&) = default;
-            AssignmentExpr &operator=(AssignmentExpr &&) = default;
-            AssignmentExpr(const AssignmentExpr &) = delete;
-            AssignmentExpr &operator=(const AssignmentExpr &) = delete;
+            AssignmentExpr(AssignmentExpr&&) = default;
+            AssignmentExpr& operator=(AssignmentExpr&&) = default;
+            AssignmentExpr(const AssignmentExpr&) = delete;
+            AssignmentExpr& operator=(const AssignmentExpr&) = delete;
 
             std::string toString(int indent = 0) const override
             {
@@ -243,13 +244,14 @@ namespace fling
             {
                 auto a = std::make_unique<AssignmentExpr>();
 
-                a->assignme = assignme ? std::unique_ptr<Expr>(
-                                             static_cast<Expr *>(assignme->clone().release()))
-                                       : nullptr;
+                a->assignme =
+                    assignme
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(assignme->clone().release()))
+                        : nullptr;
 
-                a->value = value ? std::unique_ptr<Expr>(
-                                       static_cast<Expr *>(value->clone().release()))
-                                 : nullptr;
+                a->value = value
+                               ? std::unique_ptr<Expr>(static_cast<Expr*>(value->clone().release()))
+                               : nullptr;
 
                 a->op = op;
 
@@ -265,16 +267,17 @@ namespace fling
             std::unique_ptr<ast::Expr> value;
 
             VarDeclaration() : Stmt(NodeType::VarDeclaration) {}
-            VarDeclaration(VarDeclaration &&) = default;
-            VarDeclaration &operator=(VarDeclaration &&) = default;
-            VarDeclaration(const VarDeclaration &) = delete;
-            VarDeclaration &operator=(const VarDeclaration &) = delete;
+            VarDeclaration(VarDeclaration&&) = default;
+            VarDeclaration& operator=(VarDeclaration&&) = default;
+            VarDeclaration(const VarDeclaration&) = delete;
+            VarDeclaration& operator=(const VarDeclaration&) = delete;
 
             std::string toString(int indent = 0) const override
             {
                 std::string out = indentStr(indent) + "VarDeclaration:\n";
                 out += indentStr(indent + 2) + "Identifier: " + identifier + "\n";
-                out += indentStr(indent + 2) + "Constant: " + std::string(constant ? "true" : "false") + "\n";
+                out += indentStr(indent + 2) +
+                       "Constant: " + std::string(constant ? "true" : "false") + "\n";
 
                 if (value)
                 {
@@ -294,8 +297,9 @@ namespace fling
                 v->identifier = identifier;
 
                 if (value)
-                    v->value = std::unique_ptr<Expr>(
-                        static_cast<Expr *>(value->clone().release()));
+                {
+                    v->value = std::unique_ptr<Expr>(static_cast<Expr*>(value->clone().release()));
+                }
 
                 return v;
             }
@@ -309,14 +313,17 @@ namespace fling
             std::vector<std::unique_ptr<ast::Stmt>> body;
 
             FunctionDeclaration(std::string n, std::vector<std::unique_ptr<ast::Stmt>> b,
-                                std::vector<std::string> p) : Stmt(NodeType::FunctionDeckaration),
-                                                              name(n), body(std::move(b)), parameters(p) {}
+                                std::vector<std::string> p)
+                : Stmt(NodeType::FunctionDeckaration), name(n), body(std::move(b)), parameters(p)
+            {
+            }
 
             std::string toString(int indent = 0) const override
             {
                 /*std::string out = indentStr(indent) + "VarDeclaration:\n";
                 out += indentStr(indent + 2) + "Identifier: " + identifier + "\n";
-                out += indentStr(indent + 2) + "Constant: " + std::string(constant ? "true" : "false") + "\n";
+                out += indentStr(indent + 2) + "Constant: " + std::string(constant ? "true" :
+                "false") + "\n";
 
                 if (value)
                 {
@@ -331,9 +338,10 @@ namespace fling
             // Clone Function
             std::unique_ptr<Stmt> clone() const override
             {
-                auto f = std::make_unique<FunctionDeclaration>(name, std::vector<std::unique_ptr<Stmt>>{}, parameters);
+                auto f = std::make_unique<FunctionDeclaration>(
+                    name, std::vector<std::unique_ptr<Stmt>>{}, parameters);
 
-                for (const auto &stmt : body)
+                for (const auto& stmt : body)
                 {
                     f->body.push_back(stmt->clone());
                 }
@@ -369,10 +377,10 @@ namespace fling
             }
 
             BinaryExpr() : Expr(ast::NodeType::BinaryExpr) {}
-            BinaryExpr(BinaryExpr &&) = default;
-            BinaryExpr &operator=(BinaryExpr &&) = default;
-            BinaryExpr(const BinaryExpr &) = delete;
-            BinaryExpr &operator=(const BinaryExpr &) = delete;
+            BinaryExpr(BinaryExpr&&) = default;
+            BinaryExpr& operator=(BinaryExpr&&) = default;
+            BinaryExpr(const BinaryExpr&) = delete;
+            BinaryExpr& operator=(const BinaryExpr&) = delete;
 
             // Clone Function
             std::unique_ptr<Stmt> clone() const override
@@ -382,12 +390,14 @@ namespace fling
                 b->callculation_operator = callculation_operator;
 
                 if (left)
-                    b->left = std::unique_ptr<Expr>(
-                        static_cast<Expr*>(left->clone().release()));
+                {
+                    b->left = std::unique_ptr<Expr>(static_cast<Expr*>(left->clone().release()));
+                }
 
                 if (right)
-                    b->right = std::unique_ptr<Expr>(
-                        static_cast<Expr*>(right->clone().release()));
+                {
+                    b->right = std::unique_ptr<Expr>(static_cast<Expr*>(right->clone().release()));
+                }
 
                 return b;
             }
@@ -397,7 +407,7 @@ namespace fling
         struct UnaryExpr : Expr
         {
             std::string op;                // "!" oder "-"
-            std::unique_ptr<Expr> operand;   // Ausdruck rechts davon
+            std::unique_ptr<Expr> operand; // Ausdruck rechts davon
 
             UnaryExpr() : Expr(NodeType::UnaryExpr) {}
 
@@ -416,8 +426,10 @@ namespace fling
                 u->op = op;
 
                 if (operand)
-                    u->operand = std::unique_ptr<Expr>(
-                        static_cast<Expr*>(operand->clone().release()));
+                {
+                    u->operand =
+                        std::unique_ptr<Expr>(static_cast<Expr*>(operand->clone().release()));
+                }
 
                 return u;
             }
@@ -448,14 +460,15 @@ namespace fling
             //     return out;
             // }
 
-            CallExpr(std::unique_ptr<Expr> c,
-                     std::vector<std::unique_ptr<fling::ast::Expr>> args) : Expr(ast::NodeType::CallExpr), caller(std::move(c)),
-                                                                            agrs(std::move(args)) {}
+            CallExpr(std::unique_ptr<Expr> c, std::vector<std::unique_ptr<fling::ast::Expr>> args)
+                : Expr(ast::NodeType::CallExpr), caller(std::move(c)), agrs(std::move(args))
+            {
+            }
 
-            CallExpr(CallExpr &&) = default;
-            CallExpr &operator=(CallExpr &&) = default;
-            CallExpr(const CallExpr &) = delete;
-            CallExpr &operator=(const CallExpr &) = delete;
+            CallExpr(CallExpr&&) = default;
+            CallExpr& operator=(CallExpr&&) = default;
+            CallExpr(const CallExpr&) = delete;
+            CallExpr& operator=(const CallExpr&) = delete;
 
             std::string toString(int indent = 0) const override
             {
@@ -465,7 +478,7 @@ namespace fling
                 out += caller->toString(indent + 4) + "\n";
 
                 out += indentStr(indent + 2) + "Args:\n";
-                for (const auto &arg : agrs)
+                for (const auto& arg : agrs)
                 {
                     out += arg->toString(indent + 4) + "\n"; // <- Use '->'
                 }
@@ -477,14 +490,13 @@ namespace fling
             std::unique_ptr<Stmt> clone() const override
             {
                 std::vector<std::unique_ptr<Expr>> cloned_args;
-                for (const auto &arg : agrs)
+                for (const auto& arg : agrs)
                 {
-                    cloned_args.push_back(std::unique_ptr<Expr>(
-                        static_cast<Expr *>(arg->clone().release())));
+                    cloned_args.push_back(
+                        std::unique_ptr<Expr>(static_cast<Expr*>(arg->clone().release())));
                 }
                 return std::make_unique<CallExpr>(
-                    caller ? std::unique_ptr<Expr>(
-                                 static_cast<Expr *>(caller->clone().release()))
+                    caller ? std::unique_ptr<Expr>(static_cast<Expr*>(caller->clone().release()))
                            : nullptr,
                     std::move(cloned_args));
             }
@@ -516,16 +528,16 @@ namespace fling
             //     return out;
             // }
 
-            MemberExpr(std::unique_ptr<Expr> o,
-                       std::unique_ptr<Expr> p,
-                       bool c) : Expr(ast::NodeType::MemberExpr),
-                                 object(std::move(o)), property(std::move(p)),
-                                 computed(c) {}
+            MemberExpr(std::unique_ptr<Expr> o, std::unique_ptr<Expr> p, bool c)
+                : Expr(ast::NodeType::MemberExpr), object(std::move(o)), property(std::move(p)),
+                  computed(c)
+            {
+            }
 
-            MemberExpr(MemberExpr &&) = default;
-            MemberExpr &operator=(MemberExpr &&) = default;
-            MemberExpr(const MemberExpr &) = delete;
-            MemberExpr &operator=(const MemberExpr &) = delete;
+            MemberExpr(MemberExpr&&) = default;
+            MemberExpr& operator=(MemberExpr&&) = default;
+            MemberExpr(const MemberExpr&) = delete;
+            MemberExpr& operator=(const MemberExpr&) = delete;
 
             std::string toString(int indent = 0) const override
             {
@@ -547,12 +559,11 @@ namespace fling
             std::unique_ptr<Stmt> clone() const override
             {
                 return std::make_unique<MemberExpr>(
-                    object ? std::unique_ptr<Expr>(
-                                 static_cast<Expr *>(object->clone().release()))
+                    object ? std::unique_ptr<Expr>(static_cast<Expr*>(object->clone().release()))
                            : nullptr,
-                    property ? std::unique_ptr<Expr>(
-                                   static_cast<Expr *>(property->clone().release()))
-                             : nullptr,
+                    property
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(property->clone().release()))
+                        : nullptr,
                     computed);
             }
         };
@@ -572,10 +583,7 @@ namespace fling
             Identifier() : Expr(NodeType::Identifier), symbol("") {}
 
             // Parameter-Konstruktor
-            Identifier(std::string s)
-                : Expr(NodeType::Identifier), symbol(std::move(s))
-            {
-            }
+            Identifier(std::string s) : Expr(NodeType::Identifier), symbol(std::move(s)) {}
 
             // Clone Function
             std::unique_ptr<Stmt> clone() const override
@@ -585,28 +593,36 @@ namespace fling
         };
 
         // If Statement
-        struct IfStatement : Stmt {
+        struct IfStatement : Stmt
+        {
             std::unique_ptr<Expr> condition;
             std::unique_ptr<Stmt> thenBranch;
             std::unique_ptr<Stmt> elseBranch; // optional, kann nullptr sein
 
-            IfStatement()
-                : Stmt(NodeType::IfStatement) {}
+            IfStatement() : Stmt(NodeType::IfStatement) {}
 
-            std::string toString(int indent = 0) const override {
+            std::string toString(int indent = 0) const override
+            {
                 std::string out = indentStr(indent) + "IfStatement:\n";
                 out += indentStr(indent + 2) + "Condition:\n";
-                out += condition ? condition->toString(indent + 4) + "\n" : indentStr(indent + 4) + "null\n";
+                out += condition ? condition->toString(indent + 4) + "\n"
+                                 : indentStr(indent + 4) + "null\n";
                 out += indentStr(indent + 2) + "Then:\n";
-                out += thenBranch ? thenBranch->toString(indent + 4) + "\n" : indentStr(indent + 4) + "null\n";
+                out += thenBranch ? thenBranch->toString(indent + 4) + "\n"
+                                  : indentStr(indent + 4) + "null\n";
                 out += indentStr(indent + 2) + "Else:\n";
-                out += elseBranch ? elseBranch->toString(indent + 4) : indentStr(indent + 4) + "null";
+                out +=
+                    elseBranch ? elseBranch->toString(indent + 4) : indentStr(indent + 4) + "null";
                 return out;
             }
 
-            std::unique_ptr<Stmt> clone() const override {
+            std::unique_ptr<Stmt> clone() const override
+            {
                 auto node = std::make_unique<IfStatement>();
-                node->condition = condition ? std::unique_ptr<Expr>(static_cast<Expr*>(condition->clone().release())) : nullptr;
+                node->condition =
+                    condition
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(condition->clone().release()))
+                        : nullptr;
                 node->thenBranch = thenBranch ? thenBranch->clone() : nullptr;
                 node->elseBranch = elseBranch ? elseBranch->clone() : nullptr;
                 return node;
@@ -619,36 +635,80 @@ namespace fling
             std::unique_ptr<Expr> condition;
             std::unique_ptr<Stmt> body;
 
-            WhileStatement()
-                : Stmt(NodeType::WhileStatement) {}
+            WhileStatement() : Stmt(NodeType::WhileStatement) {}
 
-            std::string toString(int indent = 0) const override {
+            std::string toString(int indent = 0) const override
+            {
                 std::string out = indentStr(indent) + "WhileStatement:\n";
 
                 out += indentStr(indent + 2) + "Condition:\n";
-                out += condition
-                    ? condition->toString(indent + 4) + "\n"
-                    : indentStr(indent + 4) + "null\n";
+                out += condition ? condition->toString(indent + 4) + "\n"
+                                 : indentStr(indent + 4) + "null\n";
 
                 out += indentStr(indent + 2) + "Body:\n";
-                out += body
-                    ? body->toString(indent + 4)
-                    : indentStr(indent + 4) + "null";
+                out += body ? body->toString(indent + 4) : indentStr(indent + 4) + "null";
 
                 return out;
             }
 
-            std::unique_ptr<Stmt> clone() const override {
+            std::unique_ptr<Stmt> clone() const override
+            {
                 auto node = std::make_unique<WhileStatement>();
 
-                node->condition = condition
-                    ? std::unique_ptr<Expr>(
-                        static_cast<Expr*>(condition->clone().release()))
-                    : nullptr;
+                node->condition =
+                    condition
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(condition->clone().release()))
+                        : nullptr;
 
-                node->body = body
-                    ? body->clone()
-                    : nullptr;
+                node->body = body ? body->clone() : nullptr;
+
+                return node;
+            }
+        };
+
+        // for Statement
+        struct ForStatement : Stmt
+        {
+            std::unique_ptr<Expr> variable;
+            std::unique_ptr<Expr> iterable;
+            std::unique_ptr<Stmt> body;
+            bool constant = false;
+
+            ForStatement() : Stmt(NodeType::ForStatement) {}
+
+            std::string toString(int indent = 0) const override
+            {
+                std::string out = indentStr(indent) + "ForStatement:\n";
+                out += indentStr(indent + 2) + "Variable:\n";
+                out += variable ? variable->toString(indent + 4) + "\n"
+                                : indentStr(indent + 4) + "null\n";
+                out += indentStr(indent + 2) + "Iterable:\n";
+                out += iterable ? iterable->toString(indent + 4) + "\n"
+                                : indentStr(indent + 4) + "null\n";
+                out += indentStr(indent + 2) +
+                       "Constant: " + std::string(constant ? "true" : "false") + "\n";
+                out += indentStr(indent + 2) + "Body:\n";
+                out += body ? body->toString(indent + 4)
+                            : indentStr(indent + 4) + "null";
+                return out;
+            }
+
+            std::unique_ptr<Stmt> clone() const override
+            {
+                auto node = std::make_unique<ForStatement>();
+
+                node->variable =
+                    variable
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(variable->clone().release()))
+                        : nullptr;
+
+                node->iterable =
+                    iterable
+                        ? std::unique_ptr<Expr>(static_cast<Expr*>(iterable->clone().release()))
+                        : nullptr;
+
+                node->body = body ? body->clone() : nullptr;
+                node->constant = constant;
 
                 return node;
             }
@@ -699,22 +759,22 @@ namespace fling
             // Konstruktor
             Property() : Expr(NodeType::Property) {}
 
-            Property(Property &&) = default;
+            Property(Property&&) = default;
 
-            Property &operator=(Property &&) = default;
+            Property& operator=(Property&&) = default;
 
-            Property(const Property &) = delete;
+            Property(const Property&) = delete;
 
-            Property &operator=(const Property &) = delete;
+            Property& operator=(const Property&) = delete;
 
             // Clone Function
             std::unique_ptr<Stmt> clone() const override
             {
                 auto p = std::make_unique<Property>();
                 p->key = key;
-                p->value = value ? std::unique_ptr<Expr>(
-                                       static_cast<Expr *>(value->clone().release()))
-                                 : nullptr;
+                p->value = value
+                               ? std::unique_ptr<Expr>(static_cast<Expr*>(value->clone().release()))
+                               : nullptr;
                 return p;
             }
         };
@@ -733,7 +793,9 @@ namespace fling
                     out += indentStr(indent + 2);
                     out += elements[i]->toString(indent + 2);
                     if (i < elements.size() - 1)
+                    {
                         out += ",";
+                    }
                     out += "\n";
                 }
 
@@ -749,11 +811,10 @@ namespace fling
             {
                 auto arr = std::make_unique<ArrayLiteral>();
 
-                for (const auto &element : elements)
+                for (const auto& element : elements)
                 {
                     arr->elements.push_back(
-                        std::unique_ptr<Expr>(
-                            static_cast<Expr *>(element->clone().release())));
+                        std::unique_ptr<Expr>(static_cast<Expr*>(element->clone().release())));
                 }
 
                 return arr;
@@ -791,18 +852,24 @@ namespace fling
 
                 for (size_t i = 0; i < properties.size(); ++i)
                 {
-                    const auto &prop = properties[i];
+                    const auto& prop = properties[i];
 
                     out += indentStr(indent + 2);
                     out += prop->key + ": ";
 
                     if (prop->value)
+                    {
                         out += prop->value->toString(indent + 2);
+                    }
                     else
+                    {
                         out += "null";
+                    }
 
                     if (i < properties.size() - 1)
+                    {
                         out += ",";
+                    }
 
                     out += "\n";
                 }
@@ -820,11 +887,10 @@ namespace fling
             {
                 auto obj = std::make_unique<ObjectLiteral>();
 
-                for (const auto &prop : properties)
+                for (const auto& prop : properties)
                 {
                     obj->properties.push_back(
-                        std::unique_ptr<Property>(
-                            static_cast<Property *>(prop->clone().release())));
+                        std::unique_ptr<Property>(static_cast<Property*>(prop->clone().release())));
                 }
 
                 return obj;
@@ -832,14 +898,14 @@ namespace fling
         };
 
         // for toString
-        inline std::ostream &operator<<(std::ostream &os, const fling::ast::Stmt &stmt)
+        inline std::ostream& operator<<(std::ostream& os, const fling::ast::Stmt& stmt)
         {
             os << stmt.toString();
             return os;
         }
 
         // for toString
-        inline std::ostream &operator<<(std::ostream &os, const fling::ast::Program &program)
+        inline std::ostream& operator<<(std::ostream& os, const fling::ast::Program& program)
         {
             os << program.toString();
             return os;
