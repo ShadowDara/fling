@@ -1,12 +1,77 @@
 #include "test.hpp"
 
-using namespace fling;
 using namespace fling::ast;
 using namespace fling::lexer;
 using namespace fling::parser;
 
-TEST(test_identifier_parse) {
-    Parser p({Token{Identifier, "abc"}});
-    auto *expr = p.parse_primary_expr();
-    EXPECT(expr != nullptr);
+TEST(test_tokenize_declaration) {
+    const auto tokens = tokenize("let answer = 42 + 3.5");
+
+    EXPECT(tokens.size() == 7);
+    EXPECT(tokens[0].type == TokenType::Let);
+    EXPECT(tokens[0].value == "let");
+    EXPECT(tokens[1].type == TokenType::Identifier);
+    EXPECT(tokens[1].value == "answer");
+    EXPECT(tokens[3].type == TokenType::Integer);
+    EXPECT(tokens[3].value == "42");
+    EXPECT(tokens[5].type == TokenType::Float);
+    EXPECT(tokens[5].value == "3.5");
+    EXPECT(tokens[6].type == TokenType::Eof);
+}
+
+TEST(test_tokenize_comments_and_operators) {
+    const auto tokens = tokenize("x >= 1 && y // ignored\n# ignored too");
+
+    EXPECT(tokens.size() == 6);
+    EXPECT(tokens[0].value == "x");
+    EXPECT(tokens[1].value == ">=");
+    EXPECT(tokens[2].value == "1");
+    EXPECT(tokens[3].value == "&&");
+    EXPECT(tokens[4].value == "y");
+    EXPECT(tokens[5].type == TokenType::Eof);
+}
+
+TEST(test_parser_builds_variable_declaration) {
+    Parser parser;
+    auto program = parser.produceAST("let answer = 42 + 3.5;");
+
+    EXPECT(program.body.size() == 1);
+    EXPECT(program.body[0]->kind == NodeType::VarDeclaration);
+
+    const auto& declaration =
+        static_cast<const VarDeclaration&>(*program.body[0]);
+    EXPECT(declaration.identifier == "answer");
+    EXPECT(!declaration.constant);
+    EXPECT(declaration.value->kind == NodeType::BinaryExpr);
+
+    const auto& expression =
+        static_cast<const BinaryExpr&>(*declaration.value);
+    EXPECT(expression.callculation_operator == "+");
+    EXPECT(expression.left->kind == NodeType::NumericLiteral);
+    EXPECT(expression.right->kind == NodeType::NumericLiteral);
+
+    const auto& left =
+        static_cast<const NumericLiteral&>(*expression.left);
+    const auto& right =
+        static_cast<const NumericLiteral&>(*expression.right);
+    EXPECT(!left.isFloat);
+    EXPECT(left.integerValue == 42);
+    EXPECT(right.isFloat);
+    EXPECT(right.value == 3.5f);
+}
+
+TEST(test_parser_rejects_missing_semicolon) {
+    Parser parser;
+    bool threwSyntaxError = false;
+
+    try
+    {
+        (void)parser.produceAST("let answer = 42");
+    }
+    catch (const fling::SyntaxError&)
+    {
+        threwSyntaxError = true;
+    }
+
+    EXPECT(threwSyntaxError);
 }

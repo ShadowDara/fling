@@ -130,7 +130,11 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
     // Handle comparison operators
     if (binop.callculation_operator == "==")
     {
-        // Type-safe equality comparison
+        if (lhs.isNumber() && rhs.isNumber())
+        {
+            return RuntimeVal::Boolean(lhs.number == rhs.number);
+        }
+
         if (lhs.type != rhs.type)
         {
             return RuntimeVal::Boolean(false);
@@ -140,10 +144,6 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
         {
         case RuntimeVal::Type::Null:
             return RuntimeVal::Boolean(true);
-        case RuntimeVal::Type::Number:
-        case RuntimeVal::Type::Integer:
-        case RuntimeVal::Type::Float:
-            return RuntimeVal::Boolean(lhs.number == rhs.number);
         case RuntimeVal::Type::String:
             return RuntimeVal::Boolean(lhs.str == rhs.str);
         case RuntimeVal::Type::Boolean:
@@ -155,7 +155,11 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
 
     if (binop.callculation_operator == "!=")
     {
-        // Type-safe inequality comparison
+        if (lhs.isNumber() && rhs.isNumber())
+        {
+            return RuntimeVal::Boolean(lhs.number != rhs.number);
+        }
+
         if (lhs.type != rhs.type)
         {
             return RuntimeVal::Boolean(true);
@@ -165,10 +169,6 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
         {
         case RuntimeVal::Type::Null:
             return RuntimeVal::Boolean(false);
-        case RuntimeVal::Type::Number:
-        case RuntimeVal::Type::Integer:
-        case RuntimeVal::Type::Float:
-            return RuntimeVal::Boolean(lhs.number != rhs.number);
         case RuntimeVal::Type::String:
             return RuntimeVal::Boolean(lhs.str != rhs.str);
         case RuntimeVal::Type::Boolean:

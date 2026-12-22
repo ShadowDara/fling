@@ -1,0 +1,44 @@
+import("@std")
+
+// Arithmetic and operator precedence
+assert(2 + 3 * 4 == 14, "operator precedence")
+assert((2 + 3) * 4 == 20, "parentheses")
+assert(!false && true, "logical operators")
+assert(false || true, "or operator")
+assert(7 % 4 == 3, "modulo")
+
+// Variables, strings and arrays
+let answer = 40 + 2;
+const greeting = "hello";
+assert(answer == 42, "variable assignment")
+assert(greeting + " fling" == "hello fling", "string concatenation")
+
+let values = [1, 2, 3];
+assert(values[0] == 1, "array index")
+assert(values.length == 3, "array length")
+
+// Functions, objects and control flow
+fn add(a, b) {
+    a + b
+}
+
+assert(add(10, 32) == 42, "function result")
+
+let result = 0;
+if (answer == 42) {
+    result = 1
+} else {
+    result = 2
+}
+assert(result == 1, "if/else")
+
+let counter = 0;
+while counter < 3 {
+    counter += 1
+}
+assert(counter == 3, "while loop")
+
+let object = { value: 9 };
+assert(object.value == 9, "object member")
+
+print("fling tests passed")

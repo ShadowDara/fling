@@ -196,7 +196,7 @@ void load_std_base(std::shared_ptr<fling::runtime::envirment::Environment> env)
                        [](const std::vector<RuntimeVal>& args,
                           std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
                        {
-                           if (args.empty() || args[0].type != RuntimeVal::Type::Number)
+                           if (args.empty() || !args[0].isNumber())
                            {
                                return RuntimeVal::Null();
                            }

@@ -31,6 +31,8 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
 project("fling-lang" VERSION ${FLING_PROJECT_VERSION} LANGUAGES C CXX)
 
+include(CTest)
+
 set(FLING_SOURCES
     cpp/frontend/ast.cpp
     cpp/frontend/lexer.cpp
@@ -136,3 +138,22 @@ set_target_properties(macro-tets PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
+
+if(BUILD_TESTING)
+    add_executable(fling-cpp-tests
+        test/test_main.cpp
+        test/test_parser.cpp
+    )
+
+    target_link_libraries(fling-cpp-tests PRIVATE fling)
+
+    set_target_properties(fling-cpp-tests PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+    )
+
+    add_test(NAME fling-cpp-tests COMMAND fling-cpp-tests)
+    add_test(NAME fling-tests
+        COMMAND fling-lang "${CMAKE_CURRENT_SOURCE_DIR}/test/fling_tests.fling"
+    )
+endif()
