@@ -11,6 +11,7 @@
 fn main() {
     #[cfg(unix)]
     println!("cargo:rustc-link-lib=dylib=dl");
+    println!("cargo:rustc-link-lib=dylib=ffi");
 
     cxx_build::bridge("src/bridge.rs")
         .file("cpp/util.cpp")
@@ -26,6 +27,7 @@ fn main() {
         .file("cpp/runtime/eval/statements.cpp")
         .file("cpp/runtime/eval/expressions.cpp")
         .file("cpp/runtime/cxxstd/dllloader.cpp")
+        .file("cpp/runtime/cxxstd/dllffi.cpp")
         .include("cpp")
         .flag_if_supported("/std:c++20")   // MSVC
         .flag_if_supported("-std=c++20")   // GCC/Clang fallback
@@ -53,6 +55,7 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/runtime/eval/expressions.hpp");
     println!("cargo:rerun-if-changed=cpp/runtime/cxxstd/dllloader.cpp");
     println!("cargo:rerun-if-changed=cpp/runtime/cxxstd/dllloader.hpp");
+    println!("cargo:rerun-if-changed=cpp/runtime/cxxstd/dllffi.cpp");
     println!("cargo:rerun-if-changed=cpp/std/stdcpp.cpp");
     println!("cargo:rerun-if-changed=cpp/std/stdcpp.hpp");
     println!("cargo:rerun-if-changed=cpp/std/stdmanager.cpp");

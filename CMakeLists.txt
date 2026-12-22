@@ -42,6 +42,7 @@ set(FLING_SOURCES
     cpp/runtime/eval/statements.cpp
     cpp/runtime/eval/expressions.cpp
     cpp/runtime/cxxstd/dllloader.cpp
+    cpp/runtime/cxxstd/dllffi.cpp
     cpp/std/stdcpp.cpp
     cpp/std/stdmanager.cpp
 
@@ -75,6 +76,24 @@ target_include_directories(fling PUBLIC
 
 if(NOT WIN32)
     target_link_libraries(fling PUBLIC ${CMAKE_DL_LIBS})
+endif()
+
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(LIBFFI QUIET IMPORTED_TARGET libffi)
+endif()
+
+if(TARGET PkgConfig::LIBFFI)
+    target_link_libraries(fling PUBLIC PkgConfig::LIBFFI)
+else()
+    find_path(LIBFFI_INCLUDE_DIR NAMES ffi.h)
+    find_library(LIBFFI_LIBRARY NAMES ffi libffi)
+    if(NOT LIBFFI_INCLUDE_DIR OR NOT LIBFFI_LIBRARY)
+        message(FATAL_ERROR
+            "libffi is required for the Fling DLL API")
+    endif()
+    target_include_directories(fling PUBLIC ${LIBFFI_INCLUDE_DIR})
+    target_link_libraries(fling PUBLIC ${LIBFFI_LIBRARY})
 endif()
 
 set_target_properties(fling PROPERTIES
