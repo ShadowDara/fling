@@ -5,6 +5,7 @@
 #include "frontend/ast.hpp"
 #include "lexer.hpp"
 #include <memory>
+#include <stdexcept>
 
 using namespace std;
 using namespace fling;
@@ -798,8 +799,22 @@ namespace fling
 
             case fling::lexer::TokenType::Integer:
             {
-                return std::make_unique<fling::ast::NumericLiteral>(
-                    parse_int(this->eat().value));
+                const auto token = this->eat();
+                try
+                {
+                    return std::make_unique<fling::ast::NumericLiteral>(
+                        parse_int(token.value));
+                }
+                catch (const std::invalid_argument&)
+                {
+                    throw SyntaxError("Ganzzahl außerhalb des Bereichs",
+                                      token.line, token.column);
+                }
+                catch (const std::out_of_range&)
+                {
+                    throw SyntaxError("Ganzzahl außerhalb des Bereichs",
+                                      token.line, token.column);
+                }
             }
 
             case fling::lexer::TokenType::Float:

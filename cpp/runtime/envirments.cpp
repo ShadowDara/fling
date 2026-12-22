@@ -306,43 +306,6 @@ void envirment::setupStandardEnvironment(Environment& env)
                 return RuntimeVal::Boolean(true);
             }),
         true);
-
-#ifndef FLING_NOSTD
-
-    // C++ Coded Fling STD
-    //
-
-    env.declareVar("loadlib",
-                   fling::runtime::RuntimeVal::NativeFN(
-                       [](const std::vector<RuntimeVal>& args,
-                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
-                       {
-                           native_open(args[0].toString().c_str());
-                           return RuntimeVal::Null();
-                       }),
-                   true);
-
-    env.declareVar("runlibfunc",
-                   fling::runtime::RuntimeVal::NativeFN(
-                       [](const std::vector<RuntimeVal>& args,
-                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
-                       {
-                           native_symbol(args[0].toString().c_str(), args[1].toString().c_str());
-                           return RuntimeVal::Null();
-                       }),
-                   true);
-
-    env.declareVar("testarg",
-                   fling::runtime::RuntimeVal::NativeFN(
-                       [](const std::vector<RuntimeVal>& args,
-                          std::shared_ptr<runtime::envirment::Environment> env) -> RuntimeVal
-                       {
-                           std::cout << args[0].toString() << "\n";
-                           return RuntimeVal::Null();
-                       }),
-                   true);
-
-#endif
 }
 
 // Function to declare a New Variable
@@ -351,14 +314,7 @@ RuntimeVal Environment::declareVar(std::string varName, RuntimeVal value, bool c
     // Check if variable already exists in THIS environment
     if (variables.find(varName) != variables.end())
     {
-        std::string error_msg =
-            "Can not redeclare Variable! Variable is already declared: " + varName;
-
-        throw std::runtime_error("Variable already declared: " + varName);
-
-        std::cout << error_msg << std::endl;
-
-        return RuntimeVal();
+        throw RuntimeError("Variable already declared: " + varName);
     }
 
     variables[varName] = std::move(value);
@@ -370,7 +326,7 @@ RuntimeVal Environment::declareVar(std::string varName, RuntimeVal value, bool c
         constants.insert(varName);
     }
 
-    return value;
+    return variables.at(varName);
 }
 
 // Function to assign a Variable
@@ -379,35 +335,30 @@ RuntimeVal Environment::assignVar(std::string varName, RuntimeVal value)
     auto env = this->resolve(varName);
     if (!env)
     {
-        std::cout << "Variable not found: " << varName << std::endl;
-        return RuntimeVal();
+        throw RuntimeError("Variable not found: " + varName);
     }
 
     // Can not assign to a variable that is declared as constant
     if (env->constants.find(varName) != env->constants.end())
     {
-        std::string error_msg = "Cannot assign to constant variable: " + varName;
-        // throw std::runtime_error("Cannot assign to constant variable: " + varName);
-        std::cout << error_msg << std::endl;
-        return RuntimeVal();
+        throw RuntimeError("Cannot assign to constant variable: " + varName);
     }
 
-    env->variables[varName] = value;
-    return value;
+    env->variables[varName] = std::move(value);
+    return env->variables.at(varName);
 }
 
 // Function to get the Content of a Variable
-RuntimeVal Environment::lookupVar(std::string varName)
+const RuntimeVal& Environment::lookupVar(const std::string& varName) const
 {
     auto env = this->resolve(varName);
 
     if (!env)
     {
-        std::cout << "Variable not found: " << varName << std::endl;
-        return RuntimeVal();
+        throw RuntimeError("Variable not found: " + varName);
     }
 
-    return env->variables[varName];
+    return env->variables.at(varName);
 }
 
 // Function to check if the Variable exists in the current scope
@@ -420,25 +371,27 @@ Environment* Environment::resolve(const std::string& varName)
 
     if (this->parent == nullptr)
     {
-        std::string error_msg = "Cannot resolve '" + varName + "' as it does not exist.";
-
-        // throw std::runtime_error(error_msg);
-
-        std::cout << error_msg << std::endl;
-
-        // Return Null
         return nullptr;
     }
 
     auto var = this->parent->resolve(varName);
 
-    if (!var)
+    return var;
+}
+
+const Environment* Environment::resolve(const std::string& varName) const
+{
+    if (this->variables.find(varName) != this->variables.end())
     {
-        std::cout << "Variable not found: " << varName << std::endl;
+        return this;
+    }
+
+    if (this->parent == nullptr)
+    {
         return nullptr;
     }
 
-    return var;
+    return this->parent->resolve(varName);
 }
 
 bool Environment::hasVar(const std::string& varName) const

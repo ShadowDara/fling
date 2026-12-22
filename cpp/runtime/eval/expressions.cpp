@@ -261,7 +261,7 @@ fling::runtime::eval::evaluate_assignment_expr(const ast::AssignmentExpr& node,
             break;
         }
 
-        auto current_value = env->lookupVar(varName);
+        const auto& current_value = env->lookupVar(varName);
         auto right_value = evaluate(*node.value, env);
         value = evaluate_arithmetic_values(current_value, right_value, calculation_operator);
     }

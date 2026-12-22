@@ -152,7 +152,7 @@ namespace fling
                             return RuntimeVal::Null();
                         }
                         auto indexVal = evaluate(*memExpr.property, env);
-                        if (indexVal.type != RuntimeVal::Type::Number)
+                        if (!indexVal.isNumber())
                         {
                             return RuntimeVal::Null();
                         }
@@ -191,7 +191,7 @@ namespace fling
                     if (memExpr.computed)
                     {
                         auto indexVal = evaluate(*memExpr.property, env);
-                        if (indexVal.type != RuntimeVal::Type::Number)
+                        if (!indexVal.isNumber())
                         {
                             return RuntimeVal::Null();
                         }
@@ -227,7 +227,11 @@ namespace fling
                             return RuntimeVal::Null();
                         }
                         auto propVal = evaluate(*memExpr.property, env);
-                        propertyKey = propVal.toString();
+                        if (propVal.type != RuntimeVal::Type::String)
+                        {
+                            return RuntimeVal::Null();
+                        }
+                        propertyKey = propVal.str;
                     }
                     else
                     {
@@ -294,7 +298,7 @@ namespace fling
 
                 if (unNode.op == "-")
                 {
-                    if (val.type != RuntimeVal::Type::Number)
+                    if (!val.isNumber())
                         return RuntimeVal::Null();
 
                     return RuntimeVal(-val.number);

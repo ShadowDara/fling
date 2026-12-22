@@ -47,7 +47,7 @@ Primary    := Name | Number | String | "(" Expression ")"
 
 **For-Schleifen:** `for (const item : array)` und `for (item : array)` iterieren über ein Array. Der Ausdruck nach `:` wird einmal ausgewertet. `const` macht die Schleifenvariable in jedem Durchlauf konstant; ohne `const` ist sie veränderbar. Ein nicht-array Wert ist ein Laufzeitfehler.
 
-**Variablen:** Redeklaration im selben Scope wirft einen Fehler. Undefinierter Name und Zuweisung an `const` geben nur eine Meldung aus und liefern `null`. `true`, `false`, `null`, `print`, `import` sind vordeklarierte Konstanten.
+**Variablen:** Redeklaration im selben Scope, undefinierter Name und Zuweisung an `const` sind Laufzeitfehler. `true`, `false`, `null`, `print`, `import` sind vordeklarierte Konstanten.
 
 **Funktionen:** Rückgabe ist der letzte Statement-Wert; ist er `null` und existiert `result` (auch in Eltern-Scopes), dessen Wert. Fehlende Argumente sind `null`, überzählige werden ignoriert. Maximale Tiefe 1000 (`RuntimeError`). Aufruf eines Nicht-Funktionswerts: `RuntimeError`.
 
@@ -59,7 +59,7 @@ Primary    := Name | Number | String | "(" Expression ")"
 - `&&`/`||`: gleicher Rang, beide Seiten werden ausgewertet, Ergebnis ist bool.
 - Falsch sind: `null`, `false`, `0`, `""`, `[]`, `{}`.
 
-**Zugriff:** `a[i]`, `a.length`, `s[i]`, `s.length` (Bytes), `o.name`. Außerhalb des Bereichs: `null`. `o["name"]` funktioniert nicht. Zuweisung nur an Namen.
+**Zugriff:** `a[i]`, `a.length`, `s[i]`, `s.length` (Bytes), `o.name`, `o["name"]`. Außerhalb des Bereichs: `null`. Zuweisung nur an Namen.
 
 ## 4. Standardbibliothek
 

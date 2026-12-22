@@ -59,10 +59,11 @@ namespace fling::runtime::envirment {
             fling::runtime::RuntimeVal value);
 
         // Function to get the Content of a Variable
-        fling::runtime::RuntimeVal lookupVar(std::string varName);
+        const fling::runtime::RuntimeVal& lookupVar(const std::string& varName) const;
 
         // Function to check if the current Envirment has this Variable
         Environment* resolve(const std::string& varName);
+        const Environment* resolve(const std::string& varName) const;
 
         // Function to check whether a variable exists in this scope or any parent
         bool hasVar(const std::string& varName) const;
