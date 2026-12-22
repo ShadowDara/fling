@@ -42,6 +42,16 @@ void printRuntimeValue(std::ostream& output, const RuntimeVal& value)
     case RuntimeVal::Type::Number:
         output << value.number;
         break;
+    case RuntimeVal::Type::Integer:
+    {
+        output << value.number;
+        break;
+    }
+    case RuntimeVal::Type::Float:
+    {
+        output << value.number;
+        break;
+    }
     case RuntimeVal::Type::String:
         output << '"' << escapePrintString(value.str) << '"';
         break;
@@ -249,7 +259,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                     }
 
                     // fling yaml lib
-                    else if (path == "@std_toml")
+                    else if (path == "@std_yaml")
                     {
                         env->loaded.insert(path);
                         parser::Parser parser;
