@@ -73,14 +73,70 @@ private:
     bool enabled_;
 };
 
+size_t replLineCount(const std::string& line)
+{
+    size_t count = 1;
+    for (char c : line)
+    {
+        if (c == '\n')
+            count++;
+    }
+    return count;
+}
+
+size_t replCursorRow(const std::string& line, size_t cursor)
+{
+    size_t row = 0;
+    for (size_t i = 0; i < cursor; ++i)
+    {
+        if (line[i] == '\n')
+            row++;
+    }
+    return row;
+}
+
 void redrawReplLine(const std::string& prompt,
+                    const std::string& continuationPrompt,
+                    size_t oldCursorRow,
+                    size_t oldLineCount,
                     const std::string& line,
                     size_t cursor)
 {
-    std::cout << '\r' << prompt << line << "\033[K";
-    size_t moveLeft = line.size() - cursor;
-    if (moveLeft > 0)
-        std::cout << "\033[" << moveLeft << 'D';
+    if (oldCursorRow > 0)
+        std::cout << "\033[" << oldCursorRow << 'A';
+
+    std::cout << '\r';
+    for (size_t i = 0; i < oldLineCount; ++i)
+    {
+        std::cout << "\033[2K\r";
+        if (i + 1 < oldLineCount)
+            std::cout << "\033[1B";
+    }
+    if (oldLineCount > 1)
+        std::cout << "\033[" << (oldLineCount - 1) << 'A';
+
+    std::cout << '\r' << prompt;
+    for (char c : line)
+    {
+        if (c == '\n')
+            std::cout << '\n' << continuationPrompt;
+        else
+            std::cout << c;
+    }
+
+    size_t cursorRow = replCursorRow(line, cursor);
+    size_t linesAfterCursor = replLineCount(line) - cursorRow - 1;
+    if (linesAfterCursor > 0)
+        std::cout << "\033[" << linesAfterCursor << 'A';
+
+    std::cout << '\r';
+    size_t lineStart =
+        cursor == 0 ? std::string::npos : line.rfind('\n', cursor - 1);
+    size_t cursorColumn = cursor - (lineStart == std::string::npos ? 0 : lineStart + 1);
+    size_t cursorIndent = cursorRow == 0 ? prompt.size() : continuationPrompt.size();
+    if (cursorIndent + cursorColumn > 0)
+        std::cout << "\033[" << (cursorIndent + cursorColumn) << 'C';
+
     std::cout.flush();
 }
 
@@ -141,16 +197,19 @@ std::optional<std::string> readReplLine(const std::string& prompt,
 
         if (c == 0x03)
         {
+            size_t oldCursorRow = replCursorRow(line, cursor);
+            size_t oldLineCount = replLineCount(line);
             line.clear();
             cursor = 0;
             historyIndex = history.size();
-            redrawReplLine(prompt, line, cursor);
+            redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount, line, cursor);
             continue;
         }
 
         if (c == 0x0c)
         {
-            redrawReplLine(prompt, line, cursor);
+            redrawReplLine(prompt, "... ", replCursorRow(line, cursor),
+                           replLineCount(line), line, cursor);
             continue;
         }
 
@@ -158,9 +217,11 @@ std::optional<std::string> readReplLine(const std::string& prompt,
         {
             if (cursor > 0)
             {
+                size_t oldCursorRow = replCursorRow(line, cursor);
+                size_t oldLineCount = replLineCount(line);
                 line.erase(cursor - 1, 1);
                 cursor--;
-                redrawReplLine(prompt, line, cursor);
+                redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount, line, cursor);
             }
             continue;
         }
@@ -192,60 +253,81 @@ std::optional<std::string> readReplLine(const std::string& prompt,
                 {
                     if (cursor > 0)
                     {
+                        size_t oldCursorRow = replCursorRow(line, cursor);
+                        size_t oldLineCount = replLineCount(line);
                         cursor--;
-                        redrawReplLine(prompt, line, cursor);
+                        redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                       line, cursor);
                     }
                 }
                 else if (sequence[1] == 'C')
                 {
                     if (cursor < line.size())
                     {
+                        size_t oldCursorRow = replCursorRow(line, cursor);
+                        size_t oldLineCount = replLineCount(line);
                         cursor++;
-                        redrawReplLine(prompt, line, cursor);
+                        redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                       line, cursor);
                     }
                 }
                 else if (sequence[1] == 'A')
                 {
                     if (!history.empty() && historyIndex > 0)
                     {
+                        size_t oldCursorRow = replCursorRow(line, cursor);
+                        size_t oldLineCount = replLineCount(line);
                         if (historyIndex == history.size())
                             draft = line;
                         historyIndex--;
                         line = history[historyIndex];
                         cursor = line.size();
-                        redrawReplLine(prompt, line, cursor);
+                        redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                       line, cursor);
                     }
                 }
                 else if (sequence[1] == 'B')
                 {
                     if (historyIndex < history.size())
                     {
+                        size_t oldCursorRow = replCursorRow(line, cursor);
+                        size_t oldLineCount = replLineCount(line);
                         historyIndex++;
                         if (historyIndex == history.size())
                             line = draft;
                         else
                             line = history[historyIndex];
                         cursor = line.size();
-                        redrawReplLine(prompt, line, cursor);
+                        redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                       line, cursor);
                     }
                 }
                 else if (sequence[1] == 'H')
                 {
+                    size_t oldCursorRow = replCursorRow(line, cursor);
+                    size_t oldLineCount = replLineCount(line);
                     cursor = 0;
-                    redrawReplLine(prompt, line, cursor);
+                    redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                   line, cursor);
                 }
                 else if (sequence[1] == 'F')
                 {
+                    size_t oldCursorRow = replCursorRow(line, cursor);
+                    size_t oldLineCount = replLineCount(line);
                     cursor = line.size();
-                    redrawReplLine(prompt, line, cursor);
+                    redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                   line, cursor);
                 }
                 else if (sequence[1] == '3')
                 {
                     if (read(STDIN_FILENO, &sequence[2], 1) == 1 &&
                         sequence[2] == '~' && cursor < line.size())
                     {
+                        size_t oldCursorRow = replCursorRow(line, cursor);
+                        size_t oldLineCount = replLineCount(line);
                         line.erase(cursor, 1);
-                        redrawReplLine(prompt, line, cursor);
+                        redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount,
+                                       line, cursor);
                     }
                 }
             }
@@ -254,9 +336,11 @@ std::optional<std::string> readReplLine(const std::string& prompt,
 
         if (c >= 32 && c <= 126)
         {
+            size_t oldCursorRow = replCursorRow(line, cursor);
+            size_t oldLineCount = replLineCount(line);
             line.insert(cursor, 1, c);
             cursor++;
-            redrawReplLine(prompt, line, cursor);
+            redrawReplLine(prompt, "... ", oldCursorRow, oldLineCount, line, cursor);
         }
     }
 }

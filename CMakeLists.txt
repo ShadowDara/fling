@@ -65,6 +65,8 @@ add_library(fling STATIC
 
 target_compile_definitions(fling PUBLIC
     FLING_PROJECT_VERSION="${FLING_PROJECT_VERSION}"
+    $<$<CONFIG:Debug>:DEBUG_MODE>
+    $<$<CONFIG:Release>:RELEASE_MODE>
 )
 
 target_include_directories(fling PUBLIC

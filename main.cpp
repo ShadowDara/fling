@@ -109,6 +109,8 @@ int main(int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+#if DEBUG_MODE
+
     std::cout << "Running Fling Tests...\n"
               << std::endl;
 
@@ -137,6 +139,8 @@ int main(int argc, char** argv)
     runFile("../../../testcode.txt");
     runFile("../../../while.test");
     runFile("../../../prime.txt");
+
+#endif
 
 	runREPL();
 
