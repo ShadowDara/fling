@@ -24,6 +24,8 @@ namespace fling
         {
             // Literal Types
             Number,
+            Integer,
+            Float,
             String,
             Identifier,
 

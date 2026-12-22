@@ -99,7 +99,8 @@ namespace fling
             case ast::NodeType::NumericLiteral:
             {
                 auto &numNode = static_cast<const ast::NumericLiteral &>(astNode);
-                return RuntimeVal(static_cast<float>(numNode.value));
+                return numNode.isFloat ? RuntimeVal::Float(numNode.value)
+                                       : RuntimeVal::Integer(numNode.integerValue);
             }
 
             // Identifier

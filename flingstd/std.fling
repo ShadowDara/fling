@@ -54,7 +54,7 @@ fn flingTypeModule() {
     fn of(x) {
         if isNull(x) { "null" } else {
         if isBool(x) { "bool" } else {
-        if isNum(x) { "number" } else {
+        if isNum(x) { __fling_numeric_type(x) } else {
         if isStr(x) { "string" } else {
         if isArr(x) { "array" } else {
         if x.isCons == true { "list" } else {

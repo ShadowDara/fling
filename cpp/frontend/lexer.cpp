@@ -15,6 +15,14 @@ namespace fling
             {
                 return "Number";
             }
+            case TokenType::Integer:
+            {
+                return "Integer";
+            }
+            case TokenType::Float:
+            {
+                return "Float";
+            }
                 return "Identifier";
             case TokenType::Equals:
             {
@@ -526,7 +534,51 @@ namespace fling
                             num += src[i];
                             i++;
                         }
-                        tokens.push_back(token(num, TokenType::Number, line, column));
+
+                        bool isFloat = false;
+                        if (i < src.size() && src[i] == '.')
+                        {
+                            isFloat = true;
+                            num += src[i++];
+                            while (i < src.size() && isInt(src[i]))
+                            {
+                                num += src[i++];
+                            }
+                        }
+
+                        if (i < src.size() && (src[i] == 'e' || src[i] == 'E'))
+                        {
+                            isFloat = true;
+                            num += src[i++];
+                            if (i < src.size() && (src[i] == '+' || src[i] == '-'))
+                            {
+                                num += src[i++];
+                            }
+
+                            const size_t exponentStart = i;
+                            while (i < src.size() && isInt(src[i]))
+                            {
+                                num += src[i++];
+                            }
+                            if (i == exponentStart)
+                            {
+                                throw SyntaxError("Exponent erwartet", line, column);
+                            }
+                        }
+
+                        if (i < src.size() && (src[i] == 'f' || src[i] == 'F'))
+                        {
+                            isFloat = true;
+                            num += src[i++];
+                        }
+
+                        if (i < src.size() && (isAlphaNumeric(src[i]) || src[i] == '_'))
+                        {
+                            throw SyntaxError("Ungültige Zahl", line, column);
+                        }
+
+                        tokens.push_back(token(
+                            num, isFloat ? TokenType::Float : TokenType::Integer, line, column));
                     }
 
                     // Identifier aufbauen

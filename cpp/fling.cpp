@@ -41,6 +41,7 @@ public:
         }
 
         termios raw = original_;
+        raw.c_iflag &= static_cast<tcflag_t>(~ICRNL);
         raw.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
         raw.c_cc[VMIN] = 1;
         raw.c_cc[VTIME] = 0;
@@ -110,13 +111,21 @@ std::optional<std::string> readReplLine(const std::string& prompt,
         if (count == 0)
             return std::nullopt;
 
-        if (c == '\r' || c == '\n')
+        if (c == '\r')
         {
             std::cout << '\n';
             terminal.restore();
             if (!line.empty())
                 history.push_back(line);
             return line;
+        }
+
+        if (c == '\n')
+        {
+            line.insert(cursor, 1, '\n');
+            cursor++;
+            std::cout << '\n' << "... " << std::flush;
+            continue;
         }
 
         if (c == 0x04)
@@ -161,6 +170,18 @@ std::optional<std::string> readReplLine(const std::string& prompt,
             char sequence[3];
             if (read(STDIN_FILENO, &sequence[0], 1) != 1)
                 continue;
+
+            if (sequence[0] == 'O')
+            {
+                if (read(STDIN_FILENO, &sequence[1], 1) == 1 &&
+                    sequence[1] == 'M')
+                {
+                    line.insert(cursor, 1, '\n');
+                    cursor++;
+                    std::cout << '\n' << "... " << std::flush;
+                }
+                continue;
+            }
 
             if (sequence[0] == '[')
             {

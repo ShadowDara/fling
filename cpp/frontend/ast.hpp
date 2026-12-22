@@ -718,18 +718,31 @@ namespace fling
         struct NumericLiteral : Expr
         {
             float value;
+            int integerValue;
+            bool isFloat;
 
             // toString Function
             std::string toString(int indent = 0) const override
             {
-                return indentStr(indent) + "NumericLiteral(" + std::to_string(value) + ")";
+                return indentStr(indent) + "NumericLiteral(" +
+                       (isFloat ? std::to_string(value) : std::to_string(integerValue)) + ")";
             }
 
             // Standardkonstruktor
-            NumericLiteral() : Expr(NodeType::NumericLiteral), value(0) {}
+            NumericLiteral()
+                : Expr(NodeType::NumericLiteral), value(0), integerValue(0), isFloat(false)
+            {}
 
             // Parameter-Konstruktor
-            NumericLiteral(int v) : Expr(NodeType::NumericLiteral), value(v) {}
+            NumericLiteral(int v)
+                : Expr(NodeType::NumericLiteral), value(static_cast<float>(v)), integerValue(v),
+                  isFloat(false)
+            {}
+
+            NumericLiteral(float v)
+                : Expr(NodeType::NumericLiteral), value(v), integerValue(static_cast<int>(v)),
+                  isFloat(true)
+            {}
 
             // Clone Function
             std::unique_ptr<Stmt> clone() const override

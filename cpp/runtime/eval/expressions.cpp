@@ -33,7 +33,7 @@ namespace
     RuntimeVal evaluate_arithmetic_values(const RuntimeVal& lhs, const RuntimeVal& rhs,
                                           const std::string& calculation_operator)
     {
-        if (lhs.type == RuntimeVal::Type::Number && rhs.type == RuntimeVal::Type::Number)
+        if (lhs.isNumber() && rhs.isNumber())
         {
             float result = 0.0f;
 
@@ -141,6 +141,8 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
         case RuntimeVal::Type::Null:
             return RuntimeVal::Boolean(true);
         case RuntimeVal::Type::Number:
+        case RuntimeVal::Type::Integer:
+        case RuntimeVal::Type::Float:
             return RuntimeVal::Boolean(lhs.number == rhs.number);
         case RuntimeVal::Type::String:
             return RuntimeVal::Boolean(lhs.str == rhs.str);
@@ -164,6 +166,8 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
         case RuntimeVal::Type::Null:
             return RuntimeVal::Boolean(false);
         case RuntimeVal::Type::Number:
+        case RuntimeVal::Type::Integer:
+        case RuntimeVal::Type::Float:
             return RuntimeVal::Boolean(lhs.number != rhs.number);
         case RuntimeVal::Type::String:
             return RuntimeVal::Boolean(lhs.str != rhs.str);

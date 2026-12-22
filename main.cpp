@@ -44,7 +44,7 @@ void runTests()
         std::vector<Token> tokens = tokenize("let y = 100 + 23");
         assert(tokens.size() == 7); // 6 Tokens + Eof
         assertToken(tokens[0], "let", TokenType::Let);
-        assertToken(tokens[5], "23", TokenType::Number);
+        assertToken(tokens[5], "23", TokenType::Integer);
     }
 
     {
@@ -121,7 +121,7 @@ int main(int argc, char** argv)
     assertToken(tokens[0], "let", TokenType::Let);
     assertToken(tokens[1], "x", TokenType::Identifier);
     assertToken(tokens[2], "=", TokenType::Equals);
-    assertToken(tokens[3], "45", TokenType::Number);
+    assertToken(tokens[3], "45", TokenType::Integer);
 
     std::cout << "tests passed" << std::endl;
 

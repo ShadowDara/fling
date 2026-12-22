@@ -21,6 +21,8 @@ namespace fling::runtime
         enum class Type {
             Null,
             Number,
+            Integer,
+            Float,
             String,
             Boolean,
             Object,
@@ -33,6 +35,7 @@ namespace fling::runtime
 
         // Number Type
         float number = 0;
+        int integer = 0;
 
         // String Type
         std::string str = "";
@@ -65,6 +68,16 @@ namespace fling::runtime
         static RuntimeVal Number(float n)
         {
             return RuntimeVal(static_cast<float>(n));
+        }
+
+        static RuntimeVal Integer(int n)
+        {
+            return RuntimeVal(n);
+        }
+
+        static RuntimeVal Float(float n)
+        {
+            return RuntimeVal(n, Type::Float);
         }
 
         // to Make a String Value
@@ -126,6 +139,10 @@ namespace fling::runtime
         // float Kontruktor
         RuntimeVal(float n) : type(Type::Number), number(n) {}
 
+        RuntimeVal(float n, Type type) : type(type), number(n) {}
+
+        RuntimeVal(int n) : type(Type::Integer), number(static_cast<float>(n)), integer(n) {}
+
         // Boolean Constuctor
         // This could mabybe lead to errors
         RuntimeVal(bool b) : type(Type::Boolean), bvalue(b) {}
@@ -176,6 +193,20 @@ namespace fling::runtime
                 case Type::Number:
                 {
                     return_msg += "\"number\"";
+                    return_msg += ", value: " + std::to_string(number);
+                    break;
+                }
+
+                case Type::Integer:
+                {
+                    return_msg += "\"int\"";
+                    return_msg += ", value: " + std::to_string(integer);
+                    break;
+                }
+
+                case Type::Float:
+                {
+                    return_msg += "\"float\"";
                     return_msg += ", value: " + std::to_string(number);
                     break;
                 }
@@ -249,6 +280,7 @@ namespace fling::runtime
         RuntimeVal(const RuntimeVal& other)
             : type(other.type),
               number(other.number),
+              integer(other.integer),
               str(other.str),
               bvalue(other.bvalue),
               call(other.call),
@@ -286,6 +318,7 @@ namespace fling::runtime
 
             type = other.type;
             number = other.number;
+            integer = other.integer;
             str = other.str;
             bvalue = other.bvalue;
             call = other.call;
@@ -324,7 +357,7 @@ namespace fling::runtime
         // Safety for is Number
         bool isNumber() const
         {
-            return type == Type::Number;
+            return type == Type::Number || type == Type::Integer || type == Type::Float;
         }
 
         // For Unary Expressions
@@ -337,6 +370,8 @@ namespace fling::runtime
                 case Type::Boolean:
                     return bvalue;
                 case Type::Number:
+                case Type::Integer:
+                case Type::Float:
                     return number != 0;
                 case Type::String:
                     return !str.empty();

@@ -761,14 +761,12 @@ namespace fling
         // Function to parse a float Value
         float Parser::parse_float(const std::string& value)
         {
-            try
-            {
-                return std::stof(value);
-            }
-            catch (...)
-            {
-                return 0;
-            }
+            return std::stof(value);
+        }
+
+        int Parser::parse_int(const std::string& value)
+        {
+            return std::stoi(value);
         }
 
         // Funktion to parse a primary Expression
@@ -796,6 +794,18 @@ namespace fling
                 auto id = std::make_unique<fling::ast::NumericLiteral>();
                 id->value = parse_float(this->eat().value);
                 return id;
+            }
+
+            case fling::lexer::TokenType::Integer:
+            {
+                return std::make_unique<fling::ast::NumericLiteral>(
+                    parse_int(this->eat().value));
+            }
+
+            case fling::lexer::TokenType::Float:
+            {
+                return std::make_unique<fling::ast::NumericLiteral>(
+                    parse_float(this->eat().value));
             }
 
             // String Type

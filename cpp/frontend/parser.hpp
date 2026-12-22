@@ -149,6 +149,11 @@ namespace fling
             float parse_float(const std::string &value);
 
             /**
+             * Function to parse an integer value.
+             */
+            int parse_int(const std::string &value);
+
+            /**
              * Function to parse a primary expression from the current Token
              *
              * @return Returns a primary Expression
