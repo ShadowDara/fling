@@ -1,4 +1,5 @@
 #include "test.hpp"
+#include "fling.hpp"
 
 using namespace fling::ast;
 using namespace fling::lexer;
@@ -74,4 +75,29 @@ TEST(test_parser_rejects_missing_semicolon) {
     }
 
     EXPECT(threwSyntaxError);
+}
+
+TEST(test_array_and_object_equality) {
+    auto env = fling::createEnvirment();
+    fling::runCodeInEnvirment(
+        "let emptyEqual = [] == [];"
+        "let array = [1, {x: 2}];"
+        "let arraySame = array == array;"
+        "let arrayEqual = [1, {x: 2}] == [1, {x: 2}];"
+        "let arrayDifferent = [1, {x: 2}] == [1, {x: 3}];"
+        "let object = {x: 1};"
+        "let objectSame = object == object;"
+        "let objectEqual = {x: 1} == {x: 1};"
+        "let objectDifferent = {x: 1} == {x: 2};"
+        "let arrayNotEqual = [] != [];",
+        env);
+
+    EXPECT(env->lookupVar("emptyEqual").bvalue);
+    EXPECT(env->lookupVar("arraySame").bvalue);
+    EXPECT(env->lookupVar("arrayEqual").bvalue);
+    EXPECT(!env->lookupVar("arrayDifferent").bvalue);
+    EXPECT(env->lookupVar("objectSame").bvalue);
+    EXPECT(env->lookupVar("objectEqual").bvalue);
+    EXPECT(!env->lookupVar("objectDifferent").bvalue);
+    EXPECT(!env->lookupVar("arrayNotEqual").bvalue);
 }

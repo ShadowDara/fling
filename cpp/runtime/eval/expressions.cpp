@@ -30,6 +30,59 @@ using namespace fling::util;
 
 namespace
 {
+    bool values_equal(const RuntimeVal& lhs, const RuntimeVal& rhs)
+    {
+        if (lhs.isNumber() && rhs.isNumber())
+        {
+            return lhs.number == rhs.number;
+        }
+
+        if (lhs.type != rhs.type)
+        {
+            return false;
+        }
+
+        switch (lhs.type)
+        {
+        case RuntimeVal::Type::Null:
+            return true;
+        case RuntimeVal::Type::String:
+            return lhs.str == rhs.str;
+        case RuntimeVal::Type::Boolean:
+            return lhs.bvalue == rhs.bvalue;
+        case RuntimeVal::Type::Array:
+            if (lhs.elements.size() != rhs.elements.size())
+            {
+                return false;
+            }
+            for (size_t i = 0; i < lhs.elements.size(); ++i)
+            {
+                if (!values_equal(lhs.elements[i], rhs.elements[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        case RuntimeVal::Type::Object:
+            if (lhs.properties.size() != rhs.properties.size())
+            {
+                return false;
+            }
+            for (const auto& [key, lhsValue] : lhs.properties)
+            {
+                auto rhsIt = rhs.properties.find(key);
+                if (rhsIt == rhs.properties.end() || !lhsValue || !rhsIt->second ||
+                    !values_equal(*lhsValue, *rhsIt->second))
+                {
+                    return false;
+                }
+            }
+            return true;
+        default:
+            return false;
+        }
+    }
+
     RuntimeVal evaluate_arithmetic_values(const RuntimeVal& lhs, const RuntimeVal& rhs,
                                           const std::string& calculation_operator)
     {
@@ -130,52 +183,12 @@ fling::runtime::eval::evaluate_binary_expr(const ast::BinaryExpr& binop,
     // Handle comparison operators
     if (binop.callculation_operator == "==")
     {
-        if (lhs.isNumber() && rhs.isNumber())
-        {
-            return RuntimeVal::Boolean(lhs.number == rhs.number);
-        }
-
-        if (lhs.type != rhs.type)
-        {
-            return RuntimeVal::Boolean(false);
-        }
-
-        switch (lhs.type)
-        {
-        case RuntimeVal::Type::Null:
-            return RuntimeVal::Boolean(true);
-        case RuntimeVal::Type::String:
-            return RuntimeVal::Boolean(lhs.str == rhs.str);
-        case RuntimeVal::Type::Boolean:
-            return RuntimeVal::Boolean(lhs.bvalue == rhs.bvalue);
-        default:
-            return RuntimeVal::Boolean(false);
-        }
+        return RuntimeVal::Boolean(values_equal(lhs, rhs));
     }
 
     if (binop.callculation_operator == "!=")
     {
-        if (lhs.isNumber() && rhs.isNumber())
-        {
-            return RuntimeVal::Boolean(lhs.number != rhs.number);
-        }
-
-        if (lhs.type != rhs.type)
-        {
-            return RuntimeVal::Boolean(true);
-        }
-
-        switch (lhs.type)
-        {
-        case RuntimeVal::Type::Null:
-            return RuntimeVal::Boolean(false);
-        case RuntimeVal::Type::String:
-            return RuntimeVal::Boolean(lhs.str != rhs.str);
-        case RuntimeVal::Type::Boolean:
-            return RuntimeVal::Boolean(lhs.bvalue != rhs.bvalue);
-        default:
-            return RuntimeVal::Boolean(true);
-        }
+        return RuntimeVal::Boolean(!values_equal(lhs, rhs));
     }
 
     if (binop.callculation_operator == "<")
