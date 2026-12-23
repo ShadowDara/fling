@@ -39,6 +39,20 @@ int MacroParser::evaluateIf(const std::string& expr)
         return false;
     };
 
+    auto matchSingle = [&](char token) -> bool
+    {
+        skipSpaces();
+
+        if (pos < s.size() && s[pos] == token &&
+            (pos + 1 >= s.size() || s[pos + 1] != token))
+        {
+            pos++;
+            return true;
+        }
+
+        return false;
+    };
+
     // Wie match(), aber nur für Schlüsselwörter (z.B. "defined"):
     // stellt sicher, dass direkt danach kein weiteres Identifier-Zeichen
     // folgt (sonst würde z.B. "definedFoo" fälschlich als "defined" +
@@ -359,7 +373,7 @@ int MacroParser::evaluateIf(const std::string& expr)
     {
         long long lhs = parseEquality();
 
-        while (match("&"))
+        while (matchSingle('&'))
         {
             lhs &= parseEquality();
         }
@@ -381,7 +395,7 @@ int MacroParser::evaluateIf(const std::string& expr)
     {
         long long lhs = parseBitXor();
 
-        while (match("|"))
+        while (matchSingle('|'))
         {
             lhs |= parseBitXor();
         }
