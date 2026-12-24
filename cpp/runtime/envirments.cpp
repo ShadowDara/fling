@@ -15,6 +15,25 @@ namespace {
 
 void printRuntimeValue(std::ostream& output, const RuntimeVal& value);
 
+class ModuleNameGuard
+{
+public:
+    ModuleNameGuard(Environment& env, const std::string& moduleName)
+        : env(env), previousName(env.lookupVar("__name__"))
+    {
+        env.assignVar("__name__", RuntimeVal::String(moduleName));
+    }
+
+    ~ModuleNameGuard()
+    {
+        env.assignVar("__name__", previousName);
+    }
+
+private:
+    Environment& env;
+    RuntimeVal previousName;
+};
+
 std::string escapePrintString(const std::string& value)
 {
     std::string escaped;
@@ -108,6 +127,7 @@ void envirment::setupStandardEnvironment(Environment& env)
     env.declareVar("true", RuntimeVal::Boolean(true), true);
     env.declareVar("false", RuntimeVal::Boolean(false), true);
     env.declareVar("null", RuntimeVal::Null(), true);
+    env.declareVar("__name__", RuntimeVal::String("__main__"), false);
 
     // Define Print Function
     env.declareVar("print",
@@ -311,6 +331,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                 ast::Program program = parser.produceAST(buffer.str());
 
                 // evaluat the code into the envirment
+                ModuleNameGuard moduleNameGuard(*env, path);
                 evaluate(program, env);
 
                 return RuntimeVal::Boolean(true);

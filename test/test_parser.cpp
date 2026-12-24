@@ -1,6 +1,9 @@
 #include "test.hpp"
 #include "fling.hpp"
 
+#include <cstdio>
+#include <fstream>
+
 using namespace fling::ast;
 using namespace fling::lexer;
 using namespace fling::parser;
@@ -136,4 +139,27 @@ TEST(test_invalid_assignment_target_throws) {
     }
 
     EXPECT(threwRuntimeError);
+}
+
+TEST(test_import_sets_module_name_and_restores_main_name) {
+    const std::string modulePath = "main_guard_test_module.fling";
+    {
+        std::ofstream module(modulePath);
+        module << "let imported = true;"
+               << "let moduleName = __name__; "
+               << "if (__name__ == \"__main__\") { let mainGuardExecuted = true; }";
+    }
+
+    auto env = fling::createEnvirment();
+    fling::runCodeInEnvirment(
+        "import(\"" + modulePath + "\");"
+        "let rootName = __name__;",
+        env);
+
+    EXPECT(env->lookupVar("imported").bvalue);
+    EXPECT(env->lookupVar("moduleName").str == modulePath);
+    EXPECT(env->lookupVar("rootName").str == "__main__");
+    EXPECT(!env->hasVar("mainGuardExecuted"));
+
+    std::remove(modulePath.c_str());
 }
