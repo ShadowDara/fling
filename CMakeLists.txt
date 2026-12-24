@@ -80,13 +80,15 @@ if(NOT WIN32)
     target_link_libraries(fling PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
+find_package(CURL REQUIRED)
+
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBFFI QUIET IMPORTED_TARGET libffi)
 endif()
 
 if(TARGET PkgConfig::LIBFFI)
-    target_link_libraries(fling PUBLIC PkgConfig::LIBFFI)
+    target_link_libraries(fling PUBLIC PkgConfig::LIBFFI CURL::libcurl)
 else()
     find_path(LIBFFI_INCLUDE_DIR NAMES ffi.h)
     find_library(LIBFFI_LIBRARY NAMES ffi libffi)

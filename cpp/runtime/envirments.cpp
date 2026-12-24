@@ -177,13 +177,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                 // already loaded
                 if (env->loaded.count(path))
                 {
-                    return RuntimeVal::Boolean(false);
+                    return RuntimeVal::Boolean(true);
                 }
 
                 // blocked
                 if (env->blocked.count(path))
                 {
-                    throw fling::RuntimeError("This part is blocked for importing");
+                    return RuntimeVal::Boolean(false);
+                    //throw fling::RuntimeError("This part is blocked for importing");
                 }
 
                 // load intern stdlib
@@ -264,6 +265,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     {
                         env->loaded.insert(path);
                         load_std_dll(env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // native curl module
+                    else if (path == "@std_curl")
+                    {
+                        env->loaded.insert(path);
+                        load_std_curl(env);
                         return RuntimeVal::Boolean(true);
                     }
 

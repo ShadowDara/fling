@@ -39,6 +39,7 @@ namespace fling::runtime::envirment {
         std::set<std::string> loaded;
         std::set<std::string> blocked;
         std::vector<std::string> arguments;
+        bool curl_init = false;
 
         // Constructor with optional parent
         explicit Environment(std::shared_ptr<Environment> parentEnv = nullptr)

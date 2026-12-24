@@ -1,11 +1,17 @@
 #pragma once
 
+#include <cassert>
 #include <cmath>
+#include <memory>
+#include <string>
+#include <iostream>
 
-#include "runtime/values.hpp"
-#include "../runtime/interpreter.hpp"
+#include <curl/curl.h>
+
 #include "../frontend/parser.hpp"
 #include "../runtime/envirments.hpp"
+#include "../runtime/interpreter.hpp"
+#include "runtime/values.hpp"
 
 void load_std_color(std::shared_ptr<fling::runtime::envirment::Environment> env);
 
@@ -27,3 +33,17 @@ void load_std_arg(std::shared_ptr<fling::runtime::envirment::Environment> env);
 
 // Native dynamic-library module exposed by import("@std_dll").
 void load_std_dll(std::shared_ptr<fling::runtime::envirment::Environment> env);
+
+size_t WriteCallback(char* contents, size_t size, size_t nmemb, void* userp);
+
+std::string httpGet(const std::string& url);
+
+// Native curl lib exposed by import("@std_curl")
+void load_std_curl(std::shared_ptr<fling::runtime::envirment::Environment> env);
+
+void load_std_curl_init();
+
+void load_std_curl_deinit();
+
+// cleaup std
+void deinit_std(std::shared_ptr<fling::runtime::envirment::Environment> env);

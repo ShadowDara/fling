@@ -16,3 +16,6 @@ SortIncludes: true
 
 InsertBraces: true
 NamespaceIndentation: All
+
+MaxEmptyLinesToKeep: 2
+KeepEmptyLinesAtTheStartOfBlocks: true
