@@ -30,6 +30,83 @@ using namespace fling::util;
 
 namespace
 {
+    RuntimeVal* resolve_assignment_target(
+        const ast::Expr& target,
+        std::shared_ptr<runtime::envirment::Environment> env)
+    {
+        if (target.kind == ast::NodeType::Identifier)
+        {
+            const auto& identifier = static_cast<const ast::Identifier&>(target);
+            return &env->lookupVar(identifier.symbol);
+        }
+
+        if (target.kind != ast::NodeType::MemberExpr)
+        {
+            throw RuntimeError("Left-hand side of assignment is not assignable");
+        }
+
+        const auto& member = static_cast<const ast::MemberExpr&>(target);
+        RuntimeVal* object = resolve_assignment_target(*member.object, env);
+
+        if (object->type == RuntimeVal::Type::Object)
+        {
+            if (!member.property)
+            {
+                throw RuntimeError("Object assignment requires a property");
+            }
+
+            std::string key;
+            if (member.computed)
+            {
+                auto property = evaluate(*member.property, env);
+                if (property.type != RuntimeVal::Type::String)
+                {
+                    throw RuntimeError("Object property must be a string");
+                }
+                key = property.str;
+            }
+            else
+            {
+                if (member.property->kind != ast::NodeType::Identifier)
+                {
+                    throw RuntimeError("Object property must be an identifier");
+                }
+                key = static_cast<const ast::Identifier&>(*member.property).symbol;
+            }
+
+            auto property = object->properties.find(key);
+            if (property == object->properties.end())
+            {
+                property = object->properties.emplace(
+                    key, std::make_unique<RuntimeVal>(RuntimeVal::Null())).first;
+            }
+            return property->second.get();
+        }
+
+        if (object->type == RuntimeVal::Type::Array && member.computed)
+        {
+            if (!member.property)
+            {
+                throw RuntimeError("Array assignment requires an index");
+            }
+
+            auto indexValue = evaluate(*member.property, env);
+            if (!indexValue.isNumber())
+            {
+                throw RuntimeError("Array index must be a number");
+            }
+
+            const int index = static_cast<int>(indexValue.number);
+            if (index < 0 || index >= static_cast<int>(object->elements.size()))
+            {
+                throw RuntimeError("Array index out of bounds");
+            }
+            return &object->elements[index];
+        }
+
+        throw RuntimeError("Assignment target is not an object property or array element");
+    }
+
     bool values_equal(const RuntimeVal& lhs, const RuntimeVal& rhs)
     {
         if (lhs.isNumber() && rhs.isNumber())
@@ -237,13 +314,26 @@ runtime::RuntimeVal
 fling::runtime::eval::evaluate_assignment_expr(const ast::AssignmentExpr& node,
                                                std::shared_ptr<runtime::envirment::Environment> env)
 {
-    if (!node.assignme || !node.value || node.assignme->kind != ast::NodeType::Identifier)
+    if (!node.assignme || !node.value)
     {
-        std::cerr << "Left-hand side of assignment must be an identifier." << std::endl;
-        return RuntimeVal::Null();
+        throw RuntimeError("Assignment requires a target and a value");
     }
 
-    auto varName = static_cast<ast::Identifier*>(node.assignme.get())->symbol;
+    RuntimeVal* target = nullptr;
+    std::string variableName;
+    if (node.assignme->kind == ast::NodeType::Identifier)
+    {
+        variableName = static_cast<const ast::Identifier&>(*node.assignme).symbol;
+        target = &env->lookupVar(variableName);
+    }
+    else if (node.assignme->kind == ast::NodeType::MemberExpr)
+    {
+        target = resolve_assignment_target(*node.assignme, env);
+    }
+    else
+    {
+        throw RuntimeError("Left-hand side of assignment is not assignable");
+    }
 
     RuntimeVal value;
     if (node.op == ast::AssignmentOperator::Equals)
@@ -274,13 +364,18 @@ fling::runtime::eval::evaluate_assignment_expr(const ast::AssignmentExpr& node,
             break;
         }
 
-        const auto& current_value = env->lookupVar(varName);
+        const auto& current_value = *target;
         auto right_value = evaluate(*node.value, env);
         value = evaluate_arithmetic_values(current_value, right_value, calculation_operator);
     }
 
-    // Use a Reference instead of a unique Pointer
-    return env->assignVar(varName, std::move(value));
+    if (!variableName.empty())
+    {
+        return env->assignVar(variableName, std::move(value));
+    }
+
+    *target = std::move(value);
+    return *target;
 }
 
 // Function to evaluate an Object Literal

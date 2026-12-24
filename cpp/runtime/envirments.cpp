@@ -359,6 +359,18 @@ RuntimeVal Environment::assignVar(std::string varName, RuntimeVal value)
 }
 
 // Function to get the Content of a Variable
+RuntimeVal& Environment::lookupVar(const std::string& varName)
+{
+    auto env = this->resolve(varName);
+
+    if (!env)
+    {
+        throw RuntimeError("Variable not found: " + varName);
+    }
+
+    return env->variables.at(varName);
+}
+
 const RuntimeVal& Environment::lookupVar(const std::string& varName) const
 {
     auto env = this->resolve(varName);

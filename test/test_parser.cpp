@@ -101,3 +101,39 @@ TEST(test_array_and_object_equality) {
     EXPECT(!env->lookupVar("objectDifferent").bvalue);
     EXPECT(!env->lookupVar("arrayNotEqual").bvalue);
 }
+
+TEST(test_object_and_array_assignment) {
+    auto env = fling::createEnvirment();
+    fling::runCodeInEnvirment(
+        "let object = {x: 1};"
+        "object.x = 2;"
+        "object[\"y\"] = 3;"
+        "let array = [1, 2];"
+        "array[0] = 4;"
+        "array[1] += 5;",
+        env);
+
+    const auto& object = env->lookupVar("object");
+    EXPECT(object.properties.at("x")->integer == 2);
+    EXPECT(object.properties.at("y")->integer == 3);
+
+    const auto& array = env->lookupVar("array");
+    EXPECT(array.elements[0].integer == 4);
+    EXPECT(array.elements[1].number == 7);
+}
+
+TEST(test_invalid_assignment_target_throws) {
+    auto env = fling::createEnvirment();
+    bool threwRuntimeError = false;
+
+    try
+    {
+        fling::runCodeInEnvirment("let value = 1; (value + 2) = 3;", env);
+    }
+    catch (const fling::RuntimeError&)
+    {
+        threwRuntimeError = true;
+    }
+
+    EXPECT(threwRuntimeError);
+}
