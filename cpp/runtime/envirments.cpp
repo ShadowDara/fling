@@ -268,6 +268,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+#ifdef FLING_CURL
                     // native curl module
                     else if (path == "@std_curl")
                     {
@@ -275,6 +276,7 @@ void envirment::setupStandardEnvironment(Environment& env)
                         load_std_curl(env);
                         return RuntimeVal::Boolean(true);
                     }
+#endif
 
                     // fling toml lib
                     else if (path == "@std_toml")

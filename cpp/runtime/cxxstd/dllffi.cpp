@@ -777,6 +777,7 @@ RuntimeVal makeCallback(
 
 } // namespace
 
+#ifdef FLING_FFI
 void load_std_dll(std::shared_ptr<Environment> env)
 {
     if (!env)
@@ -937,3 +938,4 @@ void load_std_dll(std::shared_ptr<Environment> env)
 
     env->declareVar("Dll", std::move(dll), true);
 }
+#endif

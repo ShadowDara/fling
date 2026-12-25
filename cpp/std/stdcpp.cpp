@@ -778,7 +778,7 @@ void load_std_arg(std::shared_ptr<runtime::envirment::Environment> env)
     env->declareVar("Arg", std::move(arg), true);
 }
 
-
+#ifdef FLING_CURL
 // Callback: Empfängt die HTTP-Daten
 size_t WriteCallback(
     char* contents,
@@ -867,12 +867,15 @@ void load_std_curl_deinit()
 {
     curl_global_cleanup();
 }
+#endif
 
 
 void deinit_std(std::shared_ptr<fling::runtime::envirment::Environment> env)
 {
+    #ifdef FLING_CURL
     if (env->curl_init)
     {
         load_std_curl_deinit();
     }
+    #endif
 }
