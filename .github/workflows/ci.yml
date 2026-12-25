@@ -14,7 +14,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libffi-dev
+          sudo apt-get install -y cmake ninja-build libffi-dev libcurl4-openssl-dev
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -22,5 +22,20 @@ jobs:
       - name: Build
         run: cmake --build build
 
-      - name: Run C++ and Fling tests
-        run: ctest --test-dir build --output-on-failure
+      - name: Run C++ tests
+        run: ctest --test-dir build --output-on-failure -R '^fling-cpp-tests$'
+
+      - name: Run all Fling test files
+        shell: bash
+        run: |
+          mapfile -d '' -t fling_files < <(find test -type f -name '*.fling' -print0)
+
+          if (( ${#fling_files[@]} == 0)); then
+            echo "No Fling test files found in test/"
+            exit 1
+          fi
+
+          for file in "${fling_files[@]}"; do
+            echo "Running ${file}"
+            ./build/fling-lang "${file}"
+          done
