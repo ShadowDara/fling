@@ -65,7 +65,7 @@
         },
         {
           "name": "keyword.control.fling",
-          "match": "\\b(if|else|while)\\b"
+          "match": "\\b(if|else|while|for)\\b"
         }
       ]
     },
@@ -105,12 +105,8 @@
     "numbers": {
       "patterns": [
         {
-          "name": "invalid.illegal.decimal.fling",
-          "match": "\\b[0-9]+\\.[0-9]+\\b"
-        },
-        {
           "name": "constant.numeric.fling",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9]+(\\.[0-9]*)?([eE][+-]?[0-9]+)?[fF]?(?![A-Za-z0-9_])"
         }
       ]
     },

@@ -11,6 +11,7 @@ pub enum Stmt {
     FunctionDecl(FunctionDecl),
     If(IfStmt),
     While(WhileStmt),
+    For(ForStmt),
     ExprStmt(ExprStmt),
     /// A lone `;` (allowed anywhere, does nothing).
     Empty(Span),
@@ -26,6 +27,7 @@ impl Stmt {
             Stmt::FunctionDecl(d) => d.span,
             Stmt::If(s) => s.span,
             Stmt::While(s) => s.span,
+            Stmt::For(s) => s.span,
             Stmt::ExprStmt(s) => s.span,
             Stmt::Empty(s) => *s,
             Stmt::Error(s) => *s,
@@ -67,6 +69,18 @@ pub struct IfStmt {
 #[derive(Debug, Clone)]
 pub struct WhileStmt {
     pub condition: Expr,
+    pub body: Vec<Stmt>,
+    pub body_span: Span,
+    pub span: Span,
+}
+
+/// `for ([const] name : iterable) { body }`
+#[derive(Debug, Clone)]
+pub struct ForStmt {
+    pub variable: String,
+    pub variable_span: Span,
+    pub constant: bool,
+    pub iterable: Expr,
     pub body: Vec<Stmt>,
     pub body_span: Span,
     pub span: Span,

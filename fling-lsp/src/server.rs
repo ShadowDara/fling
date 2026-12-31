@@ -420,7 +420,7 @@ impl LanguageServer for Backend {
         }
 
         let mut items = Vec::new();
-        for kw in ["let", "const", "fn", "if", "else", "while"] {
+        for kw in ["let", "const", "fn", "if", "else", "while", "for"] {
             items.push(CompletionItem {
                 label: kw.into(),
                 kind: Some(CompletionItemKind::KEYWORD),
@@ -488,7 +488,7 @@ impl LanguageServer for Backend {
         use lexer::TokenKind::*;
         for t in &lex.tokens {
             let ty = match &t.kind {
-                Let | Const | Fn | If | Else | While => Some(TT_KEYWORD),
+                Let | Const | Fn | If | Else | While | For => Some(TT_KEYWORD),
                 String(_) => Some(TT_STRING),
                 Number(_) => Some(TT_NUMBER),
                 Equals | EqEq | NotEq | Lt | Gt | Le | Ge | EqLt | EqGt | Plus | Minus | Star | Slash
@@ -641,7 +641,12 @@ fn symbol_hover(sym: &analysis::Symbol) -> String {
                     "\n\n`import(\"file.fling\")` runs a file in the caller's scope, once per \
                      process, relative to the working directory. `import(\"@std\")` and the other \
                      `@...` names load the standard library (`@base`, `@std`, `@std_json`, \
-                     `@std_color`, `@std_file`, `@std_ini`, `@std_plain`, `@std_arg`).",
+                     `@std_color`, `@std_file`, `@std_ini`, `@std_plain`, `@std_arg`, `@std_toml`, \
+                     `@std_yaml`, `@std_curl`, `@std_dll`).",
+                ),
+                "__name__" => value.push_str(
+                    "\n\n`\"__main__\"` in the script being run, the import path inside an \
+                     imported file.",
                 ),
                 _ => value.push_str(
                     "\n\nNot a keyword -- a predeclared constant in the global scope.",

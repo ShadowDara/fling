@@ -58,7 +58,7 @@ pub const MODULES: &[Module] = &[
     Module {
         name: "@base",
         deps: &[],
-        doc: "Native basics: `println`, `fling_version`, `fling_builddate`, `view_imports`, `native_trunc`.",
+        doc: "Native basics: `println`, `fling_version`, `fling_builddate`, `view_imports`, `native_trunc`, `__fling_numeric_type`.",
         exports: &[
             fp("println", &["text"], "Like `print`, but appends a newline (one argument)."),
             Export {
@@ -73,6 +73,11 @@ pub const MODULES: &[Module] = &[
             },
             f("view_imports", "Prints the modules/files that were imported so far."),
             f("native_trunc", "Native truncation towards zero (used by `Math.trunc`)."),
+            fp(
+                "__fling_numeric_type",
+                &["x"],
+                "Returns `int`, `float` or `number` (`null` for non-numbers).",
+            ),
         ],
     },
     Module {
@@ -93,7 +98,7 @@ pub const MODULES: &[Module] = &[
                     "cos", "tan", "gcd", "lcm", "isPrime", "factorial", "fib", "srand", "rand",
                     "randInt",
                 ],
-                "Math helpers. Numbers are 32-bit floats and there are no decimal literals, so `Math.PI` is a computed fraction.",
+                "Math helpers. Arithmetic uses 32-bit floats.",
             ),
             obj(
                 "Str",
@@ -124,7 +129,7 @@ pub const MODULES: &[Module] = &[
                     "new", "of", "has", "get", "getOr", "set", "remove", "update", "size", "keys",
                     "values", "entries", "each",
                 ],
-                "Object helpers for dynamic keys (`obj[key]` does not work).",
+                "Dictionary helpers (keeps insertion order).",
             ),
             obj(
                 "Fn",
@@ -204,24 +209,46 @@ pub const MODULES: &[Module] = &[
     },
     Module {
         name: "@std_toml",
-        deps: &[],
-        doc: "",
+        deps: &["@std"],
+        doc: "TOML parser written in Fling: `Toml` (loads `@std`).",
         exports: &[obj(
             "Toml",
-            &[],
-            "Reader for toml.",
+            &["parse", "parseWith", "get", "getOr", "has", "isDatetime", "toText"],
+            "TOML parsing.",
         )],
     },
     Module {
         name: "@std_yaml",
-        deps: &[],
-        doc: "",
+        deps: &["@std"],
+        doc: "YAML parser written in Fling: `Yaml` (loads `@std`).",
         exports: &[obj(
-            "YAML",
-            &[],
-            "Reader for yaml.",
+            "Yaml",
+            &[
+                "parse", "parseAll", "parseWith", "parseAllWith", "get", "getOr", "has",
+                "toText",
+            ],
+            "YAML parsing.",
         )],
-    }
+    },
+    Module {
+        name: "@std_curl",
+        deps: &[],
+        doc: "HTTP via libcurl: `Curl` (only in builds with `FLING_CURL`).",
+        exports: &[obj("Curl", &["curl"], "`Curl.curl(url)` returns the response body.")],
+    },
+    Module {
+        name: "@std_dll",
+        deps: &[],
+        doc: "Native dynamic libraries: `Dll` (only in builds with `FLING_FFI`).",
+        exports: &[obj(
+            "Dll",
+            &[
+                "open", "close", "hasSymbol", "call", "callback", "closeCallback",
+                "dropPointer", "callbackError",
+            ],
+            "Calls into native libraries.",
+        )],
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Module> {

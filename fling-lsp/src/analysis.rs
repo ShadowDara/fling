@@ -13,9 +13,8 @@
 //! are declared in the scope that contains the `import` call, exactly like
 //! the interpreter runs the module in the caller's scope.
 //!
-//! Undefined names, `const` assignments and invalid assignment targets only
-//! print a message and evaluate to `null` in the interpreter (spec section 5),
-//! so this module is the main source of diagnostics for them.
+//! Undefined names, `const` assignments and invalid assignment targets are
+//! runtime errors in the interpreter; this module reports them in the editor.
 
 use std::collections::{HashMap, HashSet};
 
@@ -296,6 +295,10 @@ fn collect_assigned(stmts: &[Stmt], out: &mut HashSet<String>) {
                 collect_assigned_expr(&w.condition, out);
                 collect_assigned(&w.body, out);
             }
+            Stmt::For(f) => {
+                collect_assigned_expr(&f.iterable, out);
+                collect_assigned(&f.body, out);
+            }
             Stmt::ExprStmt(e) => collect_assigned_expr(&e.expr, out),
             Stmt::Empty(_) | Stmt::Error(_) => {}
         }
@@ -406,6 +409,7 @@ impl<'r> Analyzer<'r> {
             ("null", SymbolKind::Global, SimpleType::Null),
             ("print", SymbolKind::Global, SimpleType::Function),
             ("import", SymbolKind::Global, SimpleType::Function),
+            ("__name__", SymbolKind::Global, SimpleType::String),
         ] {
             let id = self.add_symbol(name.to_string(), kind, zero, scope);
             self.symbols[id].simple_type = ty;
@@ -438,7 +442,7 @@ impl<'r> Analyzer<'r> {
                     }
                 }
                 Stmt::ExprStmt(s) => self.declare_import(&s.expr, scope),
-                Stmt::While(_) | Stmt::Empty(_) | Stmt::Error(_) => {}
+                Stmt::While(_) | Stmt::For(_) | Stmt::Empty(_) | Stmt::Error(_) => {}
             }
         }
     }
@@ -707,6 +711,31 @@ impl<'r> Analyzer<'r> {
                     self.containers.push((s.body_span, child));
                     self.analyze_block(&s.body, child);
                 }
+                Stmt::For(s) => {
+                    self.analyze_expr(&s.iterable, scope);
+                    let ty = self.infer_type(&s.iterable, scope);
+                    if !matches!(ty, SimpleType::Array | SimpleType::Unknown) {
+                        self.diags.push(
+                            Diag::error(s.iterable.span(), "for-loop iterable must be an array")
+                                .with_code("for-non-array"),
+                        );
+                    }
+                    let child = self.new_scope(Some(scope), ScopeKind::While);
+                    self.declare_var(
+                        &VarDecl {
+                            constant: s.constant,
+                            identifier: s.variable.clone(),
+                            identifier_span: s.variable_span,
+                            value: None,
+                            span: s.variable_span,
+                            has_semicolon: true,
+                        },
+                        child,
+                    );
+                    self.declare_block(&s.body, child);
+                    self.containers.push((s.body_span, child));
+                    self.analyze_block(&s.body, child);
+                }
                 Stmt::ExprStmt(s) => {
                     self.analyze_expr(&s.expr, scope);
                 }
@@ -731,7 +760,7 @@ impl<'r> Analyzer<'r> {
                             *span,
                             format!(
                                 "undeclared variable or function '{name}' -- at runtime the \
-                                 interpreter only prints a message and evaluates this to null"
+                                 interpreter stops with a runtime error here"
                             ),
                         )
                         .with_code("undeclared"),
@@ -827,8 +856,8 @@ impl<'r> Analyzer<'r> {
                     )),
                     BinaryOp::EqEq | BinaryOp::NotEq => Some(
                         "**`==`/`!=`:** compare `null`, numbers, strings and booleans (values \
-                         of different types are never equal). Arrays, objects and functions are \
-                         never equal -- not even to themselves."
+                         of different types are never equal). Arrays and objects are compared \
+                         deeply; functions are never equal."
                             .to_string(),
                     ),
                     BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => Some(
@@ -872,14 +901,13 @@ impl<'r> Analyzer<'r> {
                                 );
                             }
                             Some(id) => {
-                                if self.symbols[id].kind == SymbolKind::Const {
+                                if self.is_constant(id) {
                                     self.diags.push(
                                         Diag::error(
                                             *span,
                                             format!(
-                                                "cannot assign to const variable '{name}' -- the \
-                                                 interpreter only prints a message, keeps the \
-                                                 old value and evaluates the expression to null"
+                                                "cannot assign to constant '{name}' -- this is \
+                                                 a runtime error"
                                             ),
                                         )
                                         .with_code("assign-const"),
@@ -888,19 +916,7 @@ impl<'r> Analyzer<'r> {
                             }
                         }
                     }
-                    other => {
-                        self.diags.push(
-                            Diag::error(
-                                other.span(),
-                                "assignment target must be a plain variable name -- the \
-                                 interpreter rejects `obj.x = ...` and `arr[0] = ...` (it \
-                                 only prints a message and evaluates to null). Build a new \
-                                 value and assign that to a name instead",
-                            )
-                            .with_code("assign-target"),
-                        );
-                        self.analyze_expr(other, scope);
-                    }
+                    other => self.check_member_target(other, scope),
                 }
             }
             Expr::CompoundAssignment {
@@ -956,14 +972,13 @@ impl<'r> Analyzer<'r> {
                                 );
                             }
                             Some(id) => {
-                                if self.symbols[id].kind == SymbolKind::Const {
+                                if self.is_constant(id) {
                                     self.diags.push(
                                         Diag::error(
                                             *tspan,
                                             format!(
-                                                "cannot assign to const variable '{name}' with \
-                                                 '{sym_name}=' (the interpreter only prints a \
-                                                 message and evaluates to null)"
+                                                "cannot assign to constant '{name}' with \
+                                                 '{sym_name}=' -- this is a runtime error"
                                             ),
                                         )
                                         .with_code("assign-const"),
@@ -975,19 +990,7 @@ impl<'r> Analyzer<'r> {
                         let rt = self.infer_type(value, scope);
                         self.check_binary_types(*op, lt, rt, *span, value);
                     }
-                    other => {
-                        self.diags.push(
-                            Diag::error(
-                                other.span(),
-                                format!(
-                                    "'{sym_name}=' target must be a plain variable name -- the \
-                                     interpreter rejects member/index targets"
-                                ),
-                            )
-                            .with_code("assign-target"),
-                        );
-                        self.analyze_expr(other, scope);
-                    }
+                    other => self.check_member_target(other, scope),
                 }
             }
             Expr::Call { callee, args, span } => {
@@ -1055,17 +1058,6 @@ impl<'r> Analyzer<'r> {
                 let obj_ty = self.infer_type(object, scope);
                 if *computed {
                     self.analyze_expr(property, scope);
-                    if obj_ty == SimpleType::Object {
-                        self.diags.push(
-                            Diag::warning(
-                                *span,
-                                "computed object access (`obj[key]`) does not work in the \
-                                 interpreter -- it evaluates to null. Use `obj.key`, or \
-                                 `Dict.get(obj, key)` from `import(\"@std\")` for dynamic keys",
-                            )
-                            .with_code("computed-key"),
-                        );
-                    }
                 } else if let Expr::Identifier { name, span: prop_span } = property.as_ref() {
                     self.property_spans.push(*prop_span);
                     if matches!(obj_ty, SimpleType::Array | SimpleType::String) && name != "length"
@@ -1107,6 +1099,49 @@ impl<'r> Analyzer<'r> {
                 }
             }
         }
+    }
+
+    /// `const` variables and predeclared globals (except `__name__`).
+    fn is_constant(&self, id: SymbolId) -> bool {
+        let s = &self.symbols[id];
+        s.kind == SymbolKind::Const || (s.kind == SymbolKind::Global && s.name != "__name__")
+    }
+
+    /// `a[0] = ...`, `o.x = ...`, `o["x"] = ...`: allowed when the chain starts
+    /// at a variable (even a `const` one).
+    fn check_member_target(&mut self, target: &Expr, scope: ScopeId) {
+        let mut root = target;
+        while let Expr::Member { object, .. } = root {
+            root = object;
+        }
+        let mut problem = None;
+        match (target, root) {
+            (Expr::Member { object, computed, .. }, Expr::Identifier { name, .. }) => {
+                let object_type = self.infer_type(object, scope);
+                if object_type == SimpleType::String
+                    || (object_type == SimpleType::Array && !*computed)
+                {
+                    problem = Some(
+                        "only object properties and array elements can be assigned -- this is \
+                         a runtime error",
+                    );
+                }
+                // The object may gain members, so its member list is no longer complete.
+                if let Some(id) = self.resolve(name, scope) {
+                    self.symbols[id].members_exact = false;
+                }
+            }
+            _ => {
+                problem = Some(
+                    "assignment target must be a variable, an object property or an array element",
+                );
+            }
+        }
+        if let Some(message) = problem {
+            self.diags
+                .push(Diag::error(target.span(), message).with_code("assign-target"));
+        }
+        self.analyze_expr(target, scope);
     }
 
     /// Type-based warnings for arithmetic and comparison operators; only
@@ -1155,7 +1190,7 @@ impl<'r> Analyzer<'r> {
                     );
                 }
                 if let Expr::NumericLiteral { value, .. } = right {
-                    if value.chars().all(|c| c == '0') {
+                    if value.trim_end_matches(['f', 'F']).parse::<f64>() == Ok(0.0) {
                         match op {
                             BinaryOp::Div => self.diags.push(
                                 Diag::info(span, "division by zero evaluates to 0 in Fling")
@@ -1183,21 +1218,7 @@ impl<'r> Analyzer<'r> {
                     );
                 }
             }
-            BinaryOp::EqEq | BinaryOp::NotEq => {
-                let nc = |t: SimpleType| matches!(t, Array | Object | Function);
-                if nc(lt) && nc(rt) {
-                    self.diags.push(
-                        Diag::warning(
-                            span,
-                            format!(
-                                "arrays, objects and functions are never equal, so this is always {}",
-                                if op == BinaryOp::EqEq { "false" } else { "true" }
-                            ),
-                        )
-                        .with_code("never-equal"),
-                    );
-                }
-            }
+            BinaryOp::EqEq | BinaryOp::NotEq => {}
         }
     }
 
@@ -1239,7 +1260,8 @@ impl<'r> Analyzer<'r> {
             Expr::Identifier { name, .. } => match self.resolve(name, scope) {
                 Some(id) => {
                     let s = &self.symbols[id];
-                    let stable = matches!(s.kind, SymbolKind::Const | SymbolKind::Global)
+                    let stable = (matches!(s.kind, SymbolKind::Const | SymbolKind::Global)
+                        && name != "__name__")
                         || !self.assigned_names.contains(name);
                     if stable && s.kind != SymbolKind::Param {
                         s.simple_type

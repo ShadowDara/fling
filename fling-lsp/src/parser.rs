@@ -123,6 +123,7 @@ impl<'a> Parser<'a> {
                 | TokenKind::Fn
                 | TokenKind::If
                 | TokenKind::While
+                | TokenKind::For
                 | TokenKind::CloseCurly => return,
                 _ => {
                     self.advance();
@@ -153,6 +154,7 @@ impl<'a> Parser<'a> {
             TokenKind::Fn => self.parse_fn_decl(),
             TokenKind::If => self.parse_if_stmt(),
             TokenKind::While => self.parse_while_stmt(),
+            TokenKind::For => self.parse_for_stmt(),
             TokenKind::Semicolon => {
                 // `;` is accepted anywhere and does nothing.
                 let span = self.advance().span;
@@ -334,6 +336,39 @@ impl<'a> Parser<'a> {
         let (body, body_span) = self.parse_block();
         Stmt::While(WhileStmt {
             condition,
+            body,
+            body_span,
+            span: Span::new(start, body_span.end),
+        })
+    }
+
+    fn parse_for_stmt(&mut self) -> Stmt {
+        let start = self.advance().span.start; // 'for'
+        self.expect(TokenKind::OpenParen, "after 'for'");
+        let constant = self.check(&TokenKind::Const);
+        if constant {
+            self.advance();
+        }
+        let mut variable = String::new();
+        let mut variable_span = self.cur().span;
+        if let TokenKind::Identifier(name) = self.peek_kind() {
+            variable = name.clone();
+            variable_span = self.advance().span;
+        } else {
+            self.diags.push(
+                Diag::error(variable_span, "expected a variable name in the for-loop header")
+                    .with_code("syntax"),
+            );
+        }
+        self.expect(TokenKind::Colon, "after the for-loop variable");
+        let iterable = self.parse_expression();
+        self.expect(TokenKind::CloseParen, "after the for-loop header");
+        let (body, body_span) = self.parse_block();
+        Stmt::For(ForStmt {
+            variable,
+            variable_span,
+            constant,
+            iterable,
             body,
             body_span,
             span: Span::new(start, body_span.end),
@@ -675,26 +710,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if self.check(&TokenKind::Dot) {
-                let dot_span = self.advance().span;
-                if let TokenKind::Number(_) = self.peek_kind() {
-                    // `3.14`-shaped input: the lexer tokenizes this as
-                    // Number Dot Number with no float support.
-                    let ntok = self.cur().clone();
-                    self.diags.push(
-                        Diag::error(
-                            Span::new(dot_span.start, ntok.span.end),
-                            "decimal-point number literals are not supported: the lexer tokenizes \
-                             this as separate integer tokens split by '.', and the parser then \
-                             expects an identifier (for member access) after '.', not a number; write fractions \
-                             as a division, e.g. `314 / 100`",
-                        )
-                        .with_code("decimal-literal"),
-                    );
-                    self.advance();
-                    let full_span = Span::new(expr.span().start, ntok.span.end);
-                    expr = Expr::Error(full_span);
-                    continue;
-                }
+                self.advance();
                 let prop_tok = self.expect(
                     TokenKind::Identifier(String::new()),
                     "after '.' (member access only supports identifiers)",
@@ -748,6 +764,10 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Number(n) => {
                 self.advance();
+                if let Some(message) = number_error(n) {
+                    self.diags
+                        .push(Diag::error(tok.span, message).with_code("invalid-number"));
+                }
                 Expr::NumericLiteral {
                     value: n.clone(),
                     span: tok.span,
@@ -871,4 +891,24 @@ pub fn parse(tokens: &[Token]) -> (Program, Vec<Diag>) {
     let p = Parser::new(tokens);
     let (prog, diags) = p.parse_program();
     (prog, diags)
+}
+
+/// Why the interpreter would reject this number literal, if it would.
+fn number_error(text: &str) -> Option<&'static str> {
+    let body = text.strip_suffix(['f', 'F']).unwrap_or(text);
+    let is_float = body.len() != text.len() || body.contains(['.', 'e', 'E']);
+    if !is_float {
+        return match body.parse::<i32>() {
+            Ok(_) => None,
+            Err(_) if body.chars().all(|c| c.is_ascii_digit()) => {
+                Some("integer literal is out of range (32-bit signed)")
+            }
+            Err(_) => Some("invalid number literal"),
+        };
+    }
+    match body.parse::<f32>() {
+        Ok(v) if v.is_finite() => None,
+        Ok(_) => Some("float literal is out of range (32-bit float)"),
+        Err(_) => Some("invalid number literal"),
+    }
 }

@@ -8,8 +8,8 @@ Der Interpreter toleriert viele Fehler nur mit einer Meldung (undefinierte Varia
 
 ```
 src/
-  lexer.rs       Tokenizer (Spec §1): Namen `[A-Za-z_][A-Za-z0-9_]*`, Strings mit Escapes
-                 (\" \\ \n \r \t) und Zeilenumbrüchen, `=<`/`=>` als Aliase, keine Dezimalliterale
+  lexer.rs       Tokenizer (Spec §1): Namen `[A-Za-z_][A-Za-z0-9_]*`, Zahlen (`1`, `1.5`, `1e3`, `2f`), Strings mit Escapes
+                 (\" \\ \n \r \t) und Zeilenumbrüchen, `=<`/`=>` als Aliase
   ast.rs         AST-Knoten mit sauberen Feldnamen statt der C++-Tippfehler
   parser.rs      Rekursiver Abstiegsparser (Spec §2) mit Fehlerrecovery, Tiefen-/Kettenlimit
   diagnostics.rs Gemeinsamer Diag-Typ (Severity, Code, Span)
@@ -42,13 +42,12 @@ Der Server spricht **stdio** (Standard-LSP) und wird vom Editor gestartet.
 **Diagnostics**
 
 - Syntax: `let`/`const` ohne `;`, `const` ohne Wert, `else if`, `foo().bar` / `foo()[0]`,
-  Dezimalliterale (`3.14`), Kurzform `{ a }` ohne folgendes Komma, zu tiefe Verschachtelung,
+  ungültige oder zu große Zahlen, Kurzform `{ a }` ohne folgendes Komma, zu tiefe Verschachtelung,
   unbekannte Zeichen (der Interpreter bricht dort mit `SyntaxError` ab). Ein `;` ist überall erlaubt.
 - Namen: undefinierte Variablen/Funktionen, Redeklaration im selben Scope (Laufzeitfehler),
-  Zuweisung an `const`, Zuweisung an `obj.x` / `a[0]`, Aufruf eines Nicht-Funktionswerts.
+  Zuweisung an `const`/eingebaute Konstanten, ungültige Zuweisungsziele (z. B. `s[0]`), Aufruf eines Nicht-Funktionswerts.
 - Operatoren (nur wenn die Typen sicher bekannt sind): `+` nur Zahl+Zahl oder String+String,
-  andere Arithmetik nur auf Zahlen, `<`/`>` auf Strings, `==` auf Arrays/Objekten (nie gleich),
-  `x % 0` (NaN), `x / 0` (0), `&&` und `||` gemischt ohne Klammern (gleicher Rang, links nach rechts).
+  andere Arithmetik nur auf Zahlen, `<`/`>` auf Strings, `x % 0` (NaN), `x / 0` (0), `&&` und `||` gemischt ohne Klammern (gleicher Rang, links nach rechts).
 - Imports: `import("@std")` & Co. bringen `Math`, `List`, `Str`, … in den Scope; unbekannte
   Module, falsche Argumente, fehlende Dateien und unbekannte Member (`Math.nope`) werden gemeldet.
   Dateien werden relativ zu den Workspace-Ordnern bzw. zur aktuellen Datei gefunden.

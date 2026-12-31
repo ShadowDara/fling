@@ -1,7 +1,7 @@
 //! Lexer for Fling, reproducing the *actual* behaviour of the C++ reference
 //! implementation described in `fling-language-spec.md` (section 1):
-//! identifiers are `[A-Za-z_][A-Za-z0-9_]*` (ASCII only), numbers are plain
-//! digit sequences (no decimal point), strings support the escapes
+//! identifiers are `[A-Za-z_][A-Za-z0-9_]*` (ASCII only), numbers are integers
+//! or floats (`1.5`, `1.`, `1e3`, `2f`), strings support the escapes
 //! `\" \\ \n \r \t` (unknown escapes yield the character itself) and may span
 //! lines, `=<` / `=>` are accepted as aliases of `<=` / `>=`, a single `&` or
 //! `|` is reported and skipped, and any other unknown character is a
@@ -41,10 +41,11 @@ pub enum TokenKind {
     If,
     Else,
     While,
+    For,
 
     // Literals / identifiers
     Identifier(String),
-    Number(String), // digit-sequence only, no decimal point (spec 1)
+    Number(String), // raw literal text, validated by the parser
     String(String),
 
     // Punctuation
@@ -96,6 +97,7 @@ impl fmt::Display for TokenKind {
             If => write!(f, "'if'"),
             Else => write!(f, "'else'"),
             While => write!(f, "'while'"),
+            For => write!(f, "'for'"),
             Identifier(s) => write!(f, "identifier '{s}'"),
             Number(s) => write!(f, "number '{s}'"),
             String(s) => write!(f, "string \"{s}\""),
@@ -229,16 +231,35 @@ pub fn tokenize(src: &str) -> LexResult {
                 "if" => TokenKind::If,
                 "else" => TokenKind::Else,
                 "while" => TokenKind::While,
+                "for" => TokenKind::For,
                 _ => TokenKind::Identifier(s),
             };
             tokens.push(Token { kind, span });
             continue;
         }
 
-        // Numbers: digit sequences only (no decimal point support).
+        // Numbers: digits [. digits] [e[+-]digits] [f]. Trailing letters, digits
+        // and `_` stay part of the token so the parser can report them.
         if c.is_ascii_digit() {
             let mut s = String::new();
-            while i < chars.len() && chars[i].is_ascii_digit() {
+            let digits = |s: &mut String, i: &mut usize, line: &mut u32, col: &mut u32| {
+                while *i < chars.len() && chars[*i].is_ascii_digit() {
+                    s.push(advance(i, line, col, &chars));
+                }
+            };
+            digits(&mut s, &mut i, &mut line, &mut col);
+            if i < chars.len() && chars[i] == '.' {
+                s.push(advance(&mut i, &mut line, &mut col, &chars));
+                digits(&mut s, &mut i, &mut line, &mut col);
+            }
+            if i < chars.len() && matches!(chars[i], 'e' | 'E') {
+                s.push(advance(&mut i, &mut line, &mut col, &chars));
+                if i < chars.len() && matches!(chars[i], '+' | '-') {
+                    s.push(advance(&mut i, &mut line, &mut col, &chars));
+                }
+                digits(&mut s, &mut i, &mut line, &mut col);
+            }
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                 s.push(advance(&mut i, &mut line, &mut col, &chars));
             }
             let end_pos = Pos { line, col };

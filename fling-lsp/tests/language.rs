@@ -95,8 +95,14 @@ fn member_after_call_is_syntax_error() {
 }
 
 #[test]
-fn decimal_literal_is_error() {
-    assert!(has("let x = 3.14;", "decimal-literal"));
+fn number_literals() {
+    let src = "let a = 3.14; let b = 1.; let c = 1e3; let d = 2.5E-2; let e = 2f;";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    for bad in ["12abc", "1e", "1e+", "1.2.3", "99999999999", "1e99"] {
+        let src = format!("let x = {bad};");
+        assert!(!check(&src).is_empty(), "{bad}");
+    }
+    assert!(has("let a = 5 / 0.0;", "div-zero"));
 }
 
 #[test]
@@ -149,9 +155,8 @@ fn string_comparison_warns() {
 }
 
 #[test]
-fn never_equal_values() {
-    assert!(has("let a = [1] == [1];", "never-equal"));
-    assert!(!has("let a = 1 == 1;", "never-equal"));
+fn arrays_and_objects_compare_deeply() {
+    assert_eq!(codes("let a = [1] == [1]; let b = {x: 1} != {x: 1};"), Vec::<&str>::new());
 }
 
 #[test]
@@ -164,8 +169,9 @@ fn reassigned_variable_is_not_type_checked() {
 fn const_and_target_checks() {
     assert!(has("const c = 1; c = 2;", "assign-const"));
     assert!(has("const c = 1; c += 2;", "assign-const"));
-    assert!(has("let o = { a: 1 }; o.a = 2;", "assign-target"));
-    assert!(has("let a = [1]; a[0] = 2;", "assign-target"));
+    assert!(has("print = 1;", "assign-const"));
+    assert!(has("let s = \"ab\"; s[0] = \"x\";", "assign-target"));
+    assert!(has("let a = [1]; a.length = 2;", "assign-target"));
     assert!(has("let x = 1; let x = 2;", "redeclare"));
 }
 
@@ -312,4 +318,43 @@ fn import_cycles_terminate() {
     let (diags, _) = check_with(&text, &resolver);
     assert!(diags.iter().all(|d| d.severity != Severity::Error), "{diags:?}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn member_assignment_is_allowed() {
+    let src = "const o = {a: 1}; o.a = 2; o.b += 1; o[\"c\"] = 3; let l = [o]; l[0].a = 4;";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    assert_eq!(
+        codes("import(\"@std\")\nMath.extra = 1; print(Math.extra);"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn name_guard() {
+    assert_eq!(codes("if __name__ == \"__main__\" { print(1) }"), Vec::<&str>::new());
+}
+
+#[test]
+fn new_std_modules() {
+    for (module, expr) in [
+        ("@std_toml", "Toml.parse(\"\"), Str.upper(\"a\")"),
+        ("@std_yaml", "Yaml.parseAll(\"\"), List.len(null)"),
+        ("@std_curl", "Curl.curl(\"x\")"),
+        ("@std_dll", "Dll.open(\"x\")"),
+    ] {
+        let src = format!("import(\"{module}\")\nprint({expr});");
+        assert_eq!(codes(&src), Vec::<&str>::new(), "{module}");
+    }
+}
+
+#[test]
+fn for_loops() {
+    let ok = "const l = [1, 2]; for (x : l) { let y = x; print(y) } for (const e : [3]) { print(e) }";
+    assert_eq!(codes(ok), Vec::<&str>::new());
+    assert!(has("for (const x : [1]) { x = 2 }", "assign-const"));
+    assert!(has("for (x : [1]) {} print(x)", "undeclared"));
+    assert!(has("for (x : [1]) { let x = 2 }", "redeclare"));
+    assert!(has("for (x : 5) {}", "for-non-array"));
+    assert!(has("for x : [1] {}", "syntax"));
 }
