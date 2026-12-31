@@ -1,0 +1,41 @@
+# Maintainer: shadowdara <shadowdara@users.noreply.github.com>
+pkgbase=fling-lang
+pkgname=(fling-lang libfling libfling-devel)
+pkgver=0.2.0
+pkgrel=1
+arch=(x86_64 aarch64)
+url="https://github.com/shadowdara/fling"
+license=(Apache-2.0)
+makedepends=(git cmake ninja curl libffi pkgconf)
+options=(!debug)
+source=("fling::git+${FLING_SRC:-$url.git}#tag=v$pkgver")
+sha256sums=(SKIP)
+
+build() {
+    cmake -S fling -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
+        -DFLING_PACKAGING=ON
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package_fling-lang() {
+    pkgdesc="Fling scripting language interpreter"
+    depends=("libfling=$pkgver" gcc-libs glibc)
+    DESTDIR="$pkgdir" cmake --install build --component runtime --strip
+}
+
+package_libfling() {
+    pkgdesc="Fling shared library"
+    depends=(curl libffi gcc-libs glibc)
+    DESTDIR="$pkgdir" cmake --install build --component lib --strip
+}
+
+package_libfling-devel() {
+    pkgdesc="Fling development files"
+    depends=("libfling=$pkgver" curl)
+    DESTDIR="$pkgdir" cmake --install build --component dev
+}
