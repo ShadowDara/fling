@@ -15,3 +15,5 @@ out.html
 *.zip
 
 /dbuild/
+
+*.patch

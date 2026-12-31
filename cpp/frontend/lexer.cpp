@@ -148,10 +148,16 @@ namespace fling
         /*
          * a list of Keywords and Identifiers for the Language
          */
-        std::unordered_map<std::string, TokenType> KEYWORDS = {
-            {"let", TokenType::Let}, {"const", TokenType::Const}, {"fn", TokenType::Fn},
-            {"if", TokenType::If},   {"else", TokenType::Else},   {"while", TokenType::While},
-            {"for", TokenType::For}};
+        std::unordered_map<std::string, TokenType> KEYWORDS = {{"let", TokenType::Let},
+                                                               {"const", TokenType::Const},
+                                                               {"fn", TokenType::Fn},
+                                                               {"if", TokenType::If},
+                                                               {"else", TokenType::Else},
+                                                               {"while", TokenType::While},
+                                                               {"for", TokenType::For},
+                                                               {"private", TokenType::Private},
+                                                               {"protected", TokenType::Protected},
+                                                               {"class", TokenType::Class}};
 
         // Tokenizer
         std::vector<Token> tokenize(const std::string& sourceCode)
@@ -577,8 +583,8 @@ namespace fling
                             throw SyntaxError("Ungültige Zahl", line, column);
                         }
 
-                        tokens.push_back(token(
-                            num, isFloat ? TokenType::Float : TokenType::Integer, line, column));
+                        tokens.push_back(token(num, isFloat ? TokenType::Float : TokenType::Integer,
+                                               line, column));
                     }
 
                     // Identifier aufbauen
