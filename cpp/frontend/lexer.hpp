@@ -37,9 +37,10 @@ namespace fling
             Else,
             While,
             For,
-	        Private,
+            Class,
+
+            Private,
             Protected,
-	        Class,
 
             Semicolon,     // ;
             Equals,        // =
