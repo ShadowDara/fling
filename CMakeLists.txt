@@ -53,7 +53,16 @@ set(FLING_SOURCES
 )
 
 # Library erstellen
-add_library(fling STATIC
+option(FLING_PACKAGING "Shared Library und .deb-Pakete bauen" OFF)
+if(FLING_PACKAGING)
+    set(FLING_LIB_TYPE SHARED)
+    set(FLING_DEP_SCOPE PRIVATE)
+else()
+    set(FLING_LIB_TYPE STATIC)
+    set(FLING_DEP_SCOPE PUBLIC)
+endif()
+
+add_library(fling ${FLING_LIB_TYPE}
     ${FLING_SOURCES}
 
     cpp/frontend/ast.hpp
@@ -73,11 +82,11 @@ target_compile_definitions(fling PUBLIC
 )
 
 target_include_directories(fling PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/cpp
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp>
 )
 
 if(NOT WIN32)
-    target_link_libraries(fling PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(fling ${FLING_DEP_SCOPE} ${CMAKE_DL_LIBS})
 endif()
 
 find_package(CURL REQUIRED)
@@ -88,7 +97,7 @@ if(PkgConfig_FOUND)
 endif()
 
 if(TARGET PkgConfig::LIBFFI)
-    target_link_libraries(fling PUBLIC PkgConfig::LIBFFI CURL::libcurl)
+    target_link_libraries(fling ${FLING_DEP_SCOPE} PkgConfig::LIBFFI CURL::libcurl)
 else()
     find_path(LIBFFI_INCLUDE_DIR NAMES ffi.h)
     find_library(LIBFFI_LIBRARY NAMES ffi libffi)
@@ -96,8 +105,8 @@ else()
         message(FATAL_ERROR
             "libffi is required for the Fling DLL API")
     endif()
-    target_include_directories(fling PUBLIC ${LIBFFI_INCLUDE_DIR})
-    target_link_libraries(fling PUBLIC ${LIBFFI_LIBRARY})
+    target_include_directories(fling ${FLING_DEP_SCOPE} ${LIBFFI_INCLUDE_DIR})
+    target_link_libraries(fling ${FLING_DEP_SCOPE} ${LIBFFI_LIBRARY} CURL::libcurl)
 endif()
 
 set_target_properties(fling PROPERTIES
@@ -158,4 +167,8 @@ if(BUILD_TESTING)
     add_test(NAME fling-tests
         COMMAND fling-lang "${CMAKE_CURRENT_SOURCE_DIR}/test/fling_tests.fling"
     )
+endif()
+
+if(FLING_PACKAGING)
+    include(cmake/Packaging.cmake)
 endif()

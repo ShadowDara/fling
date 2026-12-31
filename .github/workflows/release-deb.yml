@@ -1,0 +1,118 @@
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libffi-dev libcurl4-openssl-dev pkg-config
+      - name: Check tag
+        run: test "v$(tr -d '[:space:]\357\273\277' < version)" = "$GITHUB_REF_NAME"
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLING_PACKAGING=ON -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Package
+        run: cd build && cpack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.runner }}
+          path: build/*.deb
+
+  rpm:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: fedora:latest
+    steps:
+      - name: Dependencies
+        run: dnf install -y git gcc-c++ cmake ninja-build libffi-devel libcurl-devel pkgconf-pkg-config rpm-build
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLING_PACKAGING=ON -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Package
+        run: cd build && cpack -G RPM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.runner }}
+          path: build/*.rpm
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Dependencies
+        run: pacman -Syu --noconfirm base-devel git cmake ninja curl libffi pkgconf
+      - uses: actions/checkout@v4
+      - name: Build package
+        run: |
+          useradd -m builder
+          cp packaging/arch/PKGBUILD /home/builder/
+          sed -i "s/^pkgver=.*/pkgver=${GITHUB_REF_NAME#v}/" /home/builder/PKGBUILD
+          chown builder /home/builder/PKGBUILD
+          su builder -c 'cd ~ && makepkg --noconfirm'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: /home/builder/*.pkg.tar.zst
+
+  release:
+    needs: [deb, rpm, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  apt-repo:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+          pattern: deb-*
+          merge-multiple: true
+      - name: Build APT repository
+        env:
+          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+          echo "$APT_GPG_KEY" | gpg --batch --import
+          packaging/apt/build-repo.sh debs public
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v4

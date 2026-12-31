@@ -1,0 +1,433 @@
+diff --git a/.copr/Makefile b/.copr/Makefile
+new file mode 100644
+index 0000000..aa43fe2
+--- /dev/null
++++ b/.copr/Makefile
+@@ -0,0 +1,7 @@
++srpm:
++	dnf -y install git rpm-build
++	git config --global --add safe.directory "*"
++	version=$$(tr -cd "0-9." < version); \
++	sed "s/^Version:.*/Version:        $$version/" packaging/rpm/fling.spec > $(outdir)/fling.spec && \
++	git archive --prefix=fling-$$version/ -o $(outdir)/fling-$$version.tar.gz HEAD && \
++	rpmbuild -bs $(outdir)/fling.spec --define "_sourcedir $(outdir)" --define "_srcrpmdir $(outdir)"
+diff --git a/.github/workflows/release-deb.yml b/.github/workflows/release-deb.yml
+new file mode 100644
+index 0000000..18af2fa
+--- /dev/null
++++ b/.github/workflows/release-deb.yml
+@@ -0,0 +1,118 @@
++name: Release packages
++
++on:
++  push:
++    tags: ['v*']
++
++permissions:
++  contents: write
++
++jobs:
++  deb:
++    strategy:
++      matrix:
++        runner: [ubuntu-24.04, ubuntu-24.04-arm]
++    runs-on: ${{ matrix.runner }}
++    steps:
++      - uses: actions/checkout@v4
++      - name: Dependencies
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y cmake ninja-build libffi-dev libcurl4-openssl-dev pkg-config
++      - name: Check tag
++        run: test "v$(tr -d '[:space:]\357\273\277' < version)" = "$GITHUB_REF_NAME"
++      - name: Build and test
++        run: |
++          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLING_PACKAGING=ON -DCMAKE_INSTALL_PREFIX=/usr
++          cmake --build build
++          ctest --test-dir build --output-on-failure
++      - name: Package
++        run: cd build && cpack
++      - uses: actions/upload-artifact@v4
++        with:
++          name: deb-${{ matrix.runner }}
++          path: build/*.deb
++
++  rpm:
++    strategy:
++      matrix:
++        runner: [ubuntu-latest, ubuntu-24.04-arm]
++    runs-on: ${{ matrix.runner }}
++    container: fedora:latest
++    steps:
++      - name: Dependencies
++        run: dnf install -y git gcc-c++ cmake ninja-build libffi-devel libcurl-devel pkgconf-pkg-config rpm-build
++      - uses: actions/checkout@v4
++      - name: Build and test
++        run: |
++          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLING_PACKAGING=ON -DCMAKE_INSTALL_PREFIX=/usr
++          cmake --build build
++          ctest --test-dir build --output-on-failure
++      - name: Package
++        run: cd build && cpack -G RPM
++      - uses: actions/upload-artifact@v4
++        with:
++          name: rpm-${{ matrix.runner }}
++          path: build/*.rpm
++
++  arch:
++    runs-on: ubuntu-latest
++    container: archlinux:latest
++    steps:
++      - name: Dependencies
++        run: pacman -Syu --noconfirm base-devel git cmake ninja curl libffi pkgconf
++      - uses: actions/checkout@v4
++      - name: Build package
++        run: |
++          useradd -m builder
++          cp packaging/arch/PKGBUILD /home/builder/
++          sed -i "s/^pkgver=.*/pkgver=${GITHUB_REF_NAME#v}/" /home/builder/PKGBUILD
++          chown builder /home/builder/PKGBUILD
++          su builder -c 'cd ~ && makepkg --noconfirm'
++      - uses: actions/upload-artifact@v4
++        with:
++          name: arch
++          path: /home/builder/*.pkg.tar.zst
++
++  release:
++    needs: [deb, rpm, arch]
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/download-artifact@v4
++        with:
++          path: dist
++          merge-multiple: true
++      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
++        env:
++          GH_TOKEN: ${{ github.token }}
++
++  apt-repo:
++    needs: release
++    runs-on: ubuntu-latest
++    permissions:
++      contents: read
++      pages: write
++      id-token: write
++    environment:
++      name: github-pages
++      url: ${{ steps.deploy.outputs.page_url }}
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/download-artifact@v4
++        with:
++          path: debs
++          pattern: deb-*
++          merge-multiple: true
++      - name: Build APT repository
++        env:
++          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y apt-utils
++          echo "$APT_GPG_KEY" | gpg --batch --import
++          packaging/apt/build-repo.sh debs public
++      - uses: actions/upload-pages-artifact@v3
++        with:
++          path: public
++      - id: deploy
++        uses: actions/deploy-pages@v4
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1889797..d2f02ef 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -53,7 +53,16 @@ set(FLING_SOURCES
+ )
+ 
+ # Library erstellen
+-add_library(fling STATIC
++option(FLING_PACKAGING "Shared Library und .deb-Pakete bauen" OFF)
++if(FLING_PACKAGING)
++    set(FLING_LIB_TYPE SHARED)
++    set(FLING_DEP_SCOPE PRIVATE)
++else()
++    set(FLING_LIB_TYPE STATIC)
++    set(FLING_DEP_SCOPE PUBLIC)
++endif()
++
++add_library(fling ${FLING_LIB_TYPE}
+     ${FLING_SOURCES}
+ 
+     cpp/frontend/ast.hpp
+@@ -73,11 +82,11 @@ target_compile_definitions(fling PUBLIC
+ )
+ 
+ target_include_directories(fling PUBLIC
+-    ${CMAKE_CURRENT_SOURCE_DIR}/cpp
++    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp>
+ )
+ 
+ if(NOT WIN32)
+-    target_link_libraries(fling PUBLIC ${CMAKE_DL_LIBS})
++    target_link_libraries(fling ${FLING_DEP_SCOPE} ${CMAKE_DL_LIBS})
+ endif()
+ 
+ find_package(CURL REQUIRED)
+@@ -88,7 +97,7 @@ if(PkgConfig_FOUND)
+ endif()
+ 
+ if(TARGET PkgConfig::LIBFFI)
+-    target_link_libraries(fling PUBLIC PkgConfig::LIBFFI CURL::libcurl)
++    target_link_libraries(fling ${FLING_DEP_SCOPE} PkgConfig::LIBFFI CURL::libcurl)
+ else()
+     find_path(LIBFFI_INCLUDE_DIR NAMES ffi.h)
+     find_library(LIBFFI_LIBRARY NAMES ffi libffi)
+@@ -96,8 +105,8 @@ else()
+         message(FATAL_ERROR
+             "libffi is required for the Fling DLL API")
+     endif()
+-    target_include_directories(fling PUBLIC ${LIBFFI_INCLUDE_DIR})
+-    target_link_libraries(fling PUBLIC ${LIBFFI_LIBRARY})
++    target_include_directories(fling ${FLING_DEP_SCOPE} ${LIBFFI_INCLUDE_DIR})
++    target_link_libraries(fling ${FLING_DEP_SCOPE} ${LIBFFI_LIBRARY} CURL::libcurl)
+ endif()
+ 
+ set_target_properties(fling PROPERTIES
+@@ -159,3 +168,7 @@ if(BUILD_TESTING)
+         COMMAND fling-lang "${CMAKE_CURRENT_SOURCE_DIR}/test/fling_tests.fling"
+     )
+ endif()
++
++if(FLING_PACKAGING)
++    include(cmake/Packaging.cmake)
++endif()
+diff --git a/cmake/Packaging.cmake b/cmake/Packaging.cmake
+new file mode 100644
+index 0000000..5be1259
+--- /dev/null
++++ b/cmake/Packaging.cmake
+@@ -0,0 +1,76 @@
++# .deb- und .rpm-Pakete: Interpreter, Shared Library, Dev-Paket
++include(GNUInstallDirs)
++include(CMakePackageConfigHelpers)
++
++# C-API (cpp/fling.h) mit in die Library
++target_sources(fling PRIVATE cpp/fling_c.cpp)
++
++set(FLING_ABI "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
++set_target_properties(fling PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${FLING_ABI})
++set_target_properties(fling-lang PROPERTIES OUTPUT_NAME fling)
++
++install(TARGETS fling-lang RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
++install(TARGETS fling EXPORT flingTargets
++    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT lib NAMELINK_COMPONENT dev
++    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fling)
++install(DIRECTORY cpp/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fling COMPONENT dev
++    FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h"
++    PATTERN "wasm" EXCLUDE PATTERN "rustffi" EXCLUDE PATTERN "data" EXCLUDE)
++
++set(FLING_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/fling)
++install(EXPORT flingTargets NAMESPACE fling:: FILE flingConfig.cmake
++    DESTINATION ${FLING_CMAKE_DIR} COMPONENT dev)
++write_basic_package_version_file(flingConfigVersion.cmake
++    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
++install(FILES ${CMAKE_CURRENT_BINARY_DIR}/flingConfigVersion.cmake
++    DESTINATION ${FLING_CMAKE_DIR} COMPONENT dev)
++
++set(FLING_PKG_runtime fling-lang)
++set(FLING_PKG_lib libfling${FLING_ABI})
++set(FLING_PKG_dev libfling-dev)
++foreach(comp runtime lib dev)
++    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/${FLING_PKG_${comp}}
++        RENAME copyright COMPONENT ${comp})
++endforeach()
++
++set(CPACK_GENERATOR DEB)
++set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
++set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
++set(CPACK_PACKAGE_CONTACT "shadowdara <shadowdara@users.noreply.github.com>")
++set(CPACK_DEB_COMPONENT_INSTALL ON)
++set(CPACK_COMPONENTS_ALL runtime lib dev)
++set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
++set(CPACK_DEBIAN_ENABLE_COMPONENT_DEPENDS ON)
++set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
++set(CPACK_DEBIAN_PACKAGE_GENERATE_SHLIBS ON)
++set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS ${CMAKE_CURRENT_BINARY_DIR})
++set(CPACK_STRIP_FILES ON)
++
++set(CPACK_DEBIAN_RUNTIME_PACKAGE_NAME fling-lang)
++set(CPACK_DEBIAN_RUNTIME_DESCRIPTION "Fling scripting language interpreter")
++set(CPACK_DEBIAN_LIB_PACKAGE_NAME libfling${FLING_ABI})
++set(CPACK_DEBIAN_LIB_DESCRIPTION "Fling shared library")
++set(CPACK_DEBIAN_DEV_PACKAGE_NAME libfling-dev)
++set(CPACK_DEBIAN_DEV_DESCRIPTION "Fling development files")
++set(CPACK_DEBIAN_DEV_PACKAGE_DEPENDS "libcurl4-openssl-dev")
++
++# RPM (cpack -G RPM)
++set(CPACK_RPM_COMPONENT_INSTALL ON)
++set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
++set(CPACK_RPM_PACKAGE_LICENSE "Apache-2.0")
++set(CPACK_RPM_RUNTIME_PACKAGE_NAME fling-lang)
++set(CPACK_RPM_RUNTIME_PACKAGE_SUMMARY "Fling scripting language interpreter")
++set(CPACK_RPM_RUNTIME_PACKAGE_REQUIRES "libfling = ${PROJECT_VERSION}")
++set(CPACK_RPM_LIB_PACKAGE_NAME libfling)
++set(CPACK_RPM_LIB_PACKAGE_SUMMARY "Fling shared library")
++set(CPACK_RPM_DEV_PACKAGE_NAME libfling-devel)
++set(CPACK_RPM_DEV_PACKAGE_SUMMARY "Fling development files")
++set(CPACK_RPM_DEV_PACKAGE_REQUIRES "libfling = ${PROJECT_VERSION}, libcurl-devel")
++set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
++    /usr/lib64/cmake /usr/lib/cmake /usr/lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu/cmake)
++
++include(CPack)
++include(CPackComponent)
++cpack_add_component(lib)
++cpack_add_component(runtime DEPENDS lib)
++cpack_add_component(dev DEPENDS lib)
+diff --git a/cpp/std/stdcpp.hpp b/cpp/std/stdcpp.hpp
+index cccb91f..30fd5e6 100644
+--- a/cpp/std/stdcpp.hpp
++++ b/cpp/std/stdcpp.hpp
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "../settings.hpp"
++
+ #include <cassert>
+ #include <cmath>
+ #include <memory>
+diff --git a/packaging/apt/build-repo.sh b/packaging/apt/build-repo.sh
+new file mode 100755
+index 0000000..8b63f4f
+--- /dev/null
++++ b/packaging/apt/build-repo.sh
+@@ -0,0 +1,26 @@
++#!/bin/sh
++# Baut ein signiertes APT-Repo: build-repo.sh <ordner-mit-debs> <zielordner>
++# Der private GPG-Schluessel (ohne Passphrase) muss importiert sein.
++set -eu
++src=$(realpath "$1")
++mkdir -p "$2"
++cd "$2"
++mkdir -p pool/main
++cp "$src"/*.deb pool/main/
++for arch in amd64 arm64; do
++    dir=dists/stable/main/binary-$arch
++    mkdir -p "$dir"
++    apt-ftparchive --arch "$arch" packages pool/main > "$dir/Packages"
++    gzip -9kf "$dir/Packages"
++done
++apt-ftparchive \
++    -o APT::FTPArchive::Release::Origin=fling \
++    -o APT::FTPArchive::Release::Suite=stable \
++    -o APT::FTPArchive::Release::Codename=stable \
++    -o APT::FTPArchive::Release::Components=main \
++    -o "APT::FTPArchive::Release::Architectures=amd64 arm64" \
++    release dists/stable > Release.tmp
++mv Release.tmp dists/stable/Release
++gpg --batch --yes --clearsign -o dists/stable/InRelease dists/stable/Release
++gpg --batch --yes -abs -o dists/stable/Release.gpg dists/stable/Release
++gpg --armor --export > fling.asc
+diff --git a/packaging/arch/PKGBUILD b/packaging/arch/PKGBUILD
+new file mode 100644
+index 0000000..03bf9c6
+--- /dev/null
++++ b/packaging/arch/PKGBUILD
+@@ -0,0 +1,41 @@
++# Maintainer: shadowdara <shadowdara@users.noreply.github.com>
++pkgbase=fling-lang
++pkgname=(fling-lang libfling libfling-devel)
++pkgver=0.2.0
++pkgrel=1
++arch=(x86_64 aarch64)
++url="https://github.com/shadowdara/fling"
++license=(Apache-2.0)
++makedepends=(git cmake ninja curl libffi pkgconf)
++options=(!debug)
++source=("fling::git+${FLING_SRC:-$url.git}#tag=v$pkgver")
++sha256sums=(SKIP)
++
++build() {
++    cmake -S fling -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
++        -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
++        -DFLING_PACKAGING=ON
++    cmake --build build
++}
++
++check() {
++    ctest --test-dir build --output-on-failure
++}
++
++package_fling-lang() {
++    pkgdesc="Fling scripting language interpreter"
++    depends=("libfling=$pkgver" gcc-libs glibc)
++    DESTDIR="$pkgdir" cmake --install build --component runtime --strip
++}
++
++package_libfling() {
++    pkgdesc="Fling shared library"
++    depends=(curl libffi gcc-libs glibc)
++    DESTDIR="$pkgdir" cmake --install build --component lib --strip
++}
++
++package_libfling-devel() {
++    pkgdesc="Fling development files"
++    depends=("libfling=$pkgver" curl)
++    DESTDIR="$pkgdir" cmake --install build --component dev
++}
+diff --git a/packaging/rpm/fling.spec b/packaging/rpm/fling.spec
+new file mode 100644
+index 0000000..52312ca
+--- /dev/null
++++ b/packaging/rpm/fling.spec
+@@ -0,0 +1,53 @@
++Name:           fling-lang
++Version:        0.2.0
++Release:        1%{?dist}
++Summary:        Fling scripting language interpreter
++License:        Apache-2.0
++URL:            https://github.com/shadowdara/fling
++Source0:        fling-%{version}.tar.gz
++
++BuildRequires:  gcc-c++ cmake libcurl-devel libffi-devel pkgconf-pkg-config
++Requires:       libfling%{?_isa} = %{version}-%{release}
++
++%description
++Interpreter for the Fling scripting language.
++
++%package -n libfling
++Summary:        Fling shared library
++%description -n libfling
++Shared library of the Fling interpreter.
++
++%package -n libfling-devel
++Summary:        Fling development files
++Requires:       libfling%{?_isa} = %{version}-%{release}
++Requires:       libcurl-devel
++%description -n libfling-devel
++Headers and CMake config for linking against libfling.
++
++%prep
++%autosetup -n fling-%{version}
++
++%build
++%cmake -DCMAKE_BUILD_TYPE=Release -DFLING_PACKAGING=ON
++%cmake_build
++
++%check
++%ctest
++
++%install
++%cmake_install
++# Lizenz kommt ueber %%license
++rm -rf %{buildroot}%{_datadir}/doc
++
++%files
++%license LICENSE
++%{_bindir}/fling
++
++%files -n libfling
++%license LICENSE
++%{_libdir}/libfling.so.0.2*
++
++%files -n libfling-devel
++%{_includedir}/fling/
++%{_libdir}/libfling.so
++%{_libdir}/cmake/fling/
