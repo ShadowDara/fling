@@ -1,0 +1,99 @@
+// ===================================================================
+//  flingstd/set.fling  -  Mengen
+// ===================================================================
+//
+//      import("@std_set")
+//      let s = Set.add(Set.new(), "a");
+//      Set.has(s, "a")                      // true
+//
+//  Werte werden nicht veraendert: add/remove liefern eine neue Menge.
+//  Suchen ist linear, also nur fuer kleine bis mittlere Mengen.
+
+import("@std")
+
+fn flingSetModule() {
+    let result = null;
+
+    fn make(items, size) {
+        let s = { items: items, size: size };
+        s
+    }
+
+    fn new() { make(null, 0) }
+
+    fn has(s, x) {
+        let p = s.items;
+        let found = false;
+        while (p != null) && !found {
+            if p.head == x { found = true }
+            p = p.tail
+        }
+        found
+    }
+
+    fn add(s, x) {
+        let r = s;
+        if !has(s, x) { r = make(List.cons(x, s.items), s.size + 1) }
+        r
+    }
+
+    fn remove(s, x) {
+        let out = new();
+        let p = s.items;
+        while p != null {
+            if p.head != x { out = make(List.cons(p.head, out.items), out.size + 1) }
+            p = p.tail
+        }
+        out
+    }
+
+    // aus einem Array, Duplikate fallen weg
+    fn of(arr) {
+        let s = new();
+        let i = 0;
+        while i < arr.length {
+            s = add(s, arr[i])
+            i = i + 1
+        }
+        s
+    }
+
+    fn toList(s) { List.reverse(s.items) }
+
+    fn union(a, b) {
+        let out = a;
+        let p = b.items;
+        while p != null {
+            out = add(out, p.head)
+            p = p.tail
+        }
+        out
+    }
+
+    // Elemente von a, deren "in b"-Status gleich keep ist
+    fn filterBy(a, b, keep) {
+        let out = new();
+        let p = a.items;
+        while p != null {
+            if has(b, p.head) == keep { out = add(out, p.head) }
+            p = p.tail
+        }
+        out
+    }
+
+    fn intersect(a, b) { filterBy(a, b, true) }
+    fn diff(a, b) { filterBy(a, b, false) }
+    fn isSubset(a, b) {
+        let rest = diff(a, b);
+        rest.size == 0
+    }
+    fn equals(a, b) { (a.size == b.size) && isSubset(a, b) }
+
+    {
+        new: new, of: of, add: add, remove: remove, has: has, toList: toList,
+        union: union, intersect: intersect, diff: diff,
+        isSubset: isSubset, equals: equals
+    }
+}
+
+const Set = flingSetModule();

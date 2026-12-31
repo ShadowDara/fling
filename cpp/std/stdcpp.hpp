@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../settings.hpp"
+
 #include <cassert>
 #include <cmath>
 #include <memory>

@@ -1,0 +1,106 @@
+// ===================================================================
+//  flingstd/template.fling  -  {{platzhalter}} ersetzen
+// ===================================================================
+//
+//      import("@std_template")
+//      let vars = Dict.set(Dict.new(), "name", "Welt");
+//      Template.render("Hallo {{ name }}!", vars)     // Hallo Welt!
+//
+//  render       unbekannte Platzhalter bleiben stehen
+//  renderStrict liefert ok, text, missing (List), error
+//
+//  Leerzeichen innerhalb von {{ }} sind erlaubt. Einzelne Klammern
+//  (CSS, JSON) und ein nicht geschlossenes {{ bleiben unveraendert.
+//  Eingesetzte Werte werden nicht erneut ersetzt und NICHT fuer HTML
+//  maskiert.
+
+import("@std")
+
+fn flingTemplateModule() {
+    let result = null;
+
+    fn process(text, vars) {
+        let out = "";
+        let name = "";
+        // der Originaltext des offenen Platzhalters
+        let raw = "";
+        let inside = false;
+        let missing = null;
+        let i = 0;
+
+        fn charAt(k) {
+            let c = "";
+            if k < text.length { c = text[k] }
+            c
+        }
+
+        fn replace() {
+            let key = Str.trim(name);
+            let found = false;
+            let value = null;
+            let p = vars.items;
+            while (p != null) && !found {
+                let entry = p.head;
+                if entry.key == key {
+                    found = true
+                    value = entry.val
+                }
+                p = p.tail
+            }
+            if found {
+                out = out + str(value)
+            } else {
+                out = out + raw + "}}"
+                missing = List.cons(key, missing)
+            }
+        }
+
+        while i < text.length {
+            let c = text[i];
+            let pair = c + charAt(i + 1);
+            if (pair == "{{") && (charAt(i + 2) != "{") {
+                // ein vorher offenes {{ war nur Text
+                if inside { out = out + raw }
+                inside = true
+                raw = "{{"
+                name = ""
+                i = i + 2
+            } else {
+                if inside && (pair == "}}") {
+                    replace()
+                    inside = false
+                    i = i + 2
+                } else {
+                    if inside {
+                        raw = raw + c
+                        name = name + c
+                    } else {
+                        out = out + c
+                    }
+                    i = i + 1
+                }
+            }
+        }
+        if inside { out = out + raw }
+
+        let res = { text: out, missing: List.reverse(missing) };
+        res
+    }
+
+    fn render(text, vars) {
+        let r = process(text, vars);
+        r.text
+    }
+
+    fn renderStrict(text, vars) {
+        let r = process(text, vars);
+        let error = "";
+        if r.missing != null { error = "missing: " + List.join(r.missing, ", ") }
+        let res = { ok: r.missing == null, text: r.text, missing: r.missing, error: error };
+        res
+    }
+
+    { render: render, renderStrict: renderStrict }
+}
+
+const Template = flingTemplateModule();

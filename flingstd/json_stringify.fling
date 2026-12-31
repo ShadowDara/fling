@@ -1,0 +1,120 @@
+// ===================================================================
+//  flingstd/json_stringify.fling  -  Fling-Werte nach JSON
+// ===================================================================
+//
+//      import("@std_json_stringify")
+//      let r = JsonWriter.stringify(value);    // kompakt
+//      let p = JsonWriter.pretty(value);       // eingerueckt
+//
+//  Liefert ok, json ("" bei Fehler) und error.
+//
+//  null, bool, Zahl, String, Array, List und Dict werden unterstuetzt.
+//  Normale Objekte {a: 1} nicht, weil Fling ihre Felder nicht auflisten
+//  kann: dafuer Dict benutzen. Die leere List ist null und wird "null".
+//  Umlaute bleiben unveraendert; Steuerzeichen ausser \n \t \r
+//  werden nicht maskiert.
+//  Kommazahlen werden auf 4 Nachkommastellen gerundet.
+
+import("@std")
+
+fn flingJsonWriterModule() {
+    let result = null;
+
+    fn escape(s) {
+        const quote = Str.chr(34);
+        const backslash = Str.chr(92);
+        let out = quote;
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            let e = c;
+            if c == quote { e = backslash + quote }
+            if c == backslash { e = backslash + backslash }
+            if c == Str.NL { e = backslash + "n" }
+            if c == Str.TAB { e = backslash + "t" }
+            if c == "\r" { e = backslash + "r" }
+            out = out + e
+            i = i + 1
+        }
+        out + quote
+    }
+
+    fn encode(value, step) {
+        let error = "";
+
+        // Eintraege mit Klammern und Einrueckung verbinden
+        fn wrap(open, body, close, pad) {
+            let out = open + close;
+            if body != "" {
+                if step == "" {
+                    out = open + body + close
+                } else {
+                    out = open + Str.NL + body + Str.NL + pad + close
+                }
+            }
+            out
+        }
+
+        fn join(body, item, inner) {
+            let out = body;
+            if out != "" {
+                out = out + ","
+                if step != "" { out = out + Str.NL }
+            }
+            out + inner + item
+        }
+
+        fn write(v, pad) {
+            let t = Type.of(v);
+            let out = "";
+            let inner = pad + step;
+            let body = "";
+            if t == "null" { out = "null" }
+            if t == "bool" { if v { out = "true" } else { out = "false" } }
+            if (t == "int") || (t == "float") || (t == "number") { out = Str.num(v) }
+            if t == "string" { out = escape(v) }
+            if t == "array" {
+                let i = 0;
+                while i < v.length {
+                    body = join(body, write(v[i], inner), inner)
+                    i = i + 1
+                }
+                out = wrap("[", body, "]", pad)
+            }
+            if t == "list" {
+                let p = v;
+                while p != null {
+                    body = join(body, write(p.head, inner), inner)
+                    p = p.tail
+                }
+                out = wrap("[", body, "]", pad)
+            }
+            if t == "dict" {
+                let colon = ":";
+                if step != "" { colon = ": " }
+                let d = v.items;
+                while d != null {
+                    let entry = d.head;
+                    let item = escape(str(entry.key)) + colon + write(entry.val, inner);
+                    body = join(body, item, inner)
+                    d = d.tail
+                }
+                out = wrap("{", body, "}", pad)
+            }
+            if t == "object" { error = "unsupported value (use Dict for objects)" }
+            out
+        }
+
+        let json = write(value, "");
+        if error != "" { json = "" }
+        let res = { ok: error == "", json: json, error: error };
+        res
+    }
+
+    fn stringify(value) { encode(value, "") }
+    fn pretty(value) { encode(value, "  ") }
+
+    { stringify: stringify, pretty: pretty }
+}
+
+const JsonWriter = flingJsonWriterModule();

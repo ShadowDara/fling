@@ -1,0 +1,97 @@
+// ===================================================================
+//  flingstd/result.fling  -  Ergebnis oder Fehler
+// ===================================================================
+//
+//      import("@std_result")
+//      fn teile(a, b) {
+//          let r = Result.ok(0);
+//          if b == 0 { r = Result.err("Division durch 0") }
+//          if b != 0 { r = Result.ok(a / b) }
+//          r
+//      }
+//      println(Result.unwrapOr(teile(1, 0), 0))
+//
+//  Ein Result hat die Felder ok, value und error.
+//  Die Funktion f wird bei einem Fehler nicht aufgerufen.
+
+import("@std")
+
+fn flingResultModule() {
+    let result = null;
+
+    fn make(success, value, error) {
+        let r = { ok: success, value: value, error: error };
+        r
+    }
+
+    fn ok(value) { make(true, value, null) }
+    fn err(error) { make(false, null, error) }
+
+    fn isOk(r) { r.ok }
+    fn isErr(r) { !r.ok }
+
+    // Wert oder Abbruch mit der Fehlermeldung
+    fn unwrap(r) {
+        if !r.ok { panic("unwrap: " + str(r.error)) }
+        r.value
+    }
+
+    fn unwrapOr(r, fallback) {
+        let v = fallback;
+        if r.ok { v = r.value }
+        v
+    }
+
+    // f(wert) -> neuer Wert
+    fn map(r, f) {
+        let out = r;
+        if r.ok { out = ok(f(r.value)) }
+        out
+    }
+
+    // f(fehler) -> neuer Fehler
+    fn mapErr(r, f) {
+        let out = r;
+        if !r.ok { out = err(f(r.error)) }
+        out
+    }
+
+    // f(wert) -> Result, zum Verketten
+    fn andThen(r, f) {
+        let out = r;
+        if r.ok { out = f(r.value) }
+        out
+    }
+
+    // beide Faelle behandeln
+    fn fold(r, onOk, onErr) {
+        let out = null;
+        if r.ok { out = onOk(r.value) }
+        if !r.ok { out = onErr(r.error) }
+        out
+    }
+
+    // aus einer Liste von Results: alle Werte oder der erste Fehler
+    fn all(results) {
+        let values = null;
+        let failure = null;
+        let p = results;
+        while (p != null) && (failure == null) {
+            let r = p.head;
+            if r.ok { values = List.cons(r.value, values) }
+            if !r.ok { failure = r }
+            p = p.tail
+        }
+        let out = failure;
+        if failure == null { out = ok(List.reverse(values)) }
+        out
+    }
+
+    {
+        ok: ok, err: err, isOk: isOk, isErr: isErr,
+        unwrap: unwrap, unwrapOr: unwrapOr, map: map, mapErr: mapErr,
+        andThen: andThen, fold: fold, all: all
+    }
+}
+
+const Result = flingResultModule();

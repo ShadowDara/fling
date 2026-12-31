@@ -1,0 +1,57 @@
+// ===================================================================
+//  flingstd/test.fling  -  kleine Test-Bibliothek
+// ===================================================================
+//
+//      import("@std_test")
+//      Test.group("Mathe")
+//      Test.eq(1 + 1, 2, "addieren")
+//      Test.ok(2 > 1, "groesser")
+//      Test.done()      // Zusammenfassung; bricht bei Fehlern ab
+
+import("@std")
+
+fn flingTestModule() {
+    let result = null;
+    let passed = 0;
+    let failed = 0;
+    let prefix = "";
+
+    fn group(name) { prefix = name + ": " }
+
+    fn record(success, name, detail) {
+        if success {
+            passed = passed + 1
+        } else {
+            failed = failed + 1
+            println("FAIL " + prefix + name + detail)
+        }
+        success
+    }
+
+    fn ok(cond, name) { record(cond == true, name, "") }
+
+    fn eq(actual, expected, name) {
+        record(actual == expected, name,
+               " (erwartet " + str(expected) + ", erhalten " + str(actual) + ")")
+    }
+
+    fn ne(actual, other, name) {
+        record(actual != other, name, " (beide " + str(actual) + ")")
+    }
+
+    fn stats() {
+        let s = { passed: passed, failed: failed };
+        s
+    }
+
+    // Exit-Code 1 bei Fehlern, damit CTest/CI es merkt
+    fn done() {
+        println(str(passed) + " bestanden, " + str(failed) + " fehlgeschlagen")
+        if failed > 0 { panic("Tests fehlgeschlagen") }
+        true
+    }
+
+    { group: group, ok: ok, eq: eq, ne: ne, stats: stats, done: done }
+}
+
+const Test = flingTestModule();

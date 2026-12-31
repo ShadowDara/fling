@@ -1,0 +1,491 @@
+// ===================================================================
+//  flingstd/regex.fling  -  regulaere Ausdruecke
+// ===================================================================
+//
+//      import("@std_regex")
+//      Regex.test("\\d+", "Raum 42")          // true
+//      let r = Regex.find("a.c", "xxabc");     // r.found, r.start, r.value
+//
+//  Backslash in Fling-Strings doppelt schreiben: "\\d", nicht "\d".
+//
+//  Syntax:  .  *  +  ?  {m}  {m,}  {m,n}  (auch lazy: *? +? ??)
+//           [abc] [a-z] [^0-9]  \d \w \s \D \W \S  ^  $  |  ( )
+//
+//  ( ) gruppiert nur, es gibt keine Capture-Groups oder Rueckverweise.
+//  ^ und $ gelten fuer den ganzen Text. Gearbeitet wird byteweise:
+//  ein Umlaut zaehlt als zwei Zeichen.
+//
+//  test(p, s)          true/false
+//  find(p, s)          ok, found, start, end, value, error
+//  findAll(p, s)       List der Treffer
+//  replace(p, s, neu)  alle Treffer ersetzen (neu woertlich)
+//  split(p, s)         List der Teile
+//  check(p)            "" oder Fehlertext; bei ungueltigem Muster
+//                      findet test/find/findAll nichts
+
+import("@std")
+
+fn flingRegexModule() {
+    let result = null;
+
+    fn node(kind, ch, items, neg, min, max, lazy) {
+        let n = { kind: kind, ch: ch, items: items, neg: neg, min: min, max: max, lazy: lazy };
+        n
+    }
+    fn simple(kind) { node(kind, "", null, false, 0, 0, false) }
+    fn literal(c) { node("char", c, null, false, 0, 0, false) }
+
+    fn range(lo, hi) {
+        let r = { lo: lo, hi: hi };
+        r
+    }
+
+    // Bereiche fuer \d \w \s, sonst null
+    fn shorthand(c) {
+        let r = null;
+        if (c == "d") || (c == "D") { r = List.of([range(48, 57)]) }
+        if (c == "w") || (c == "W") { r = List.of([range(48, 57), range(65, 90), range(97, 122), range(95, 95)]) }
+        if (c == "s") || (c == "S") { r = List.of([range(32, 32), range(9, 9), range(10, 10), range(13, 13)]) }
+        r
+    }
+
+    fn code(c) {
+        let n = Str.ord(c);
+        if c == Str.TAB { n = 9 }
+        if c == Str.NL { n = 10 }
+        if c == "\r" { n = 13 }
+        n
+    }
+
+    fn escaped(c) {
+        let out = c;
+        if c == "n" { out = Str.NL }
+        if c == "t" { out = Str.TAB }
+        if c == "r" { out = "\r" }
+        out
+    }
+
+    fn compile(pattern) {
+        const backslash = Str.chr(92);
+        let pos = 0;
+        let error = "";
+
+        fn peek() {
+            let c = "";
+            if pos < pattern.length { c = pattern[pos] }
+            c
+        }
+
+        fn take() {
+            let c = peek();
+            pos = pos + 1
+            c
+        }
+
+        fn fail(msg) {
+            if error == "" { error = msg + " at " + str(pos) }
+        }
+
+        fn classNode() {
+            let items = null;
+            let neg = false;
+            if peek() == "^" {
+                neg = true
+                pos = pos + 1
+            }
+            let first = true;
+            while (error == "") && (pos < pattern.length) && (first || (peek() != "]")) {
+                first = false
+                let c = take();
+                let done = false;
+                if c == backslash {
+                    let e = take();
+                    let sh = shorthand(e);
+                    if sh != null {
+                        if (e == "D") || (e == "W") || (e == "S") { fail("\\D \\W \\S not allowed in []") }
+                        while sh != null {
+                            items = List.cons(sh.head, items)
+                            sh = sh.tail
+                        }
+                        done = true
+                    } else {
+                        c = escaped(e)
+                    }
+                }
+                if !done {
+                    let lo = code(c);
+                    let hi = lo;
+                    let isRange = false;
+                    if (peek() == "-") && (pos + 1 < pattern.length) {
+                        isRange = pattern[pos + 1] != "]"
+                    }
+                    if isRange {
+                        pos = pos + 1
+                        let d = take();
+                        if d == backslash { d = escaped(take()) }
+                        hi = code(d)
+                        if (lo < 0) || (hi < lo) { fail("invalid range") }
+                        items = List.cons(range(lo, hi), items)
+                    } else {
+                        // einzelnes Zeichen: woertlich vergleichen
+                        let one = { lo: c, hi: null };
+                        items = List.cons(one, items)
+                    }
+                }
+            }
+            if take() != "]" { fail("missing ]") }
+            node("class", "", items, neg, 0, 0, false)
+        }
+
+        fn atom() {
+            let c = take();
+            let n = literal(c);
+            if c == "." { n = simple("any") }
+            if c == "^" { n = simple("start") }
+            if c == "$" { n = simple("end") }
+            if c == "[" { n = classNode() }
+            if c == "(" {
+                n = alternation()
+                if take() != ")" { fail("missing )") }
+            }
+            if (c == "*") || (c == "+") || (c == "?") || (c == "{") { fail("nothing to repeat") }
+            if c == backslash {
+                if pos >= pattern.length {
+                    fail("trailing backslash")
+                } else {
+                    let e = take();
+                    let sh = shorthand(e);
+                    if sh != null {
+                        let neg = (e == "D") || (e == "W") || (e == "S");
+                        n = node("class", "", sh, neg, 0, 0, false)
+                    } else {
+                        n = literal(escaped(e))
+                    }
+                }
+            }
+            n
+        }
+
+        fn number() {
+            let n = 0;
+            let digits = 0;
+            let going = true;
+            while going && (pos < pattern.length) {
+                let d = Str.ord(peek());
+                if (d >= 48) && (d <= 57) {
+                    n = n * 10 + (d - 48)
+                    digits = digits + 1
+                    pos = pos + 1
+                } else {
+                    going = false
+                }
+            }
+            if digits == 0 { fail("number expected") }
+            n
+        }
+
+        fn repeated() {
+            let n = atom();
+            let q = peek();
+            if (q == "*") || (q == "+") || (q == "?") || (q == "{") {
+                pos = pos + 1
+                let min = 0;
+                // -1 = unbegrenzt
+                let max = 0 - 1;
+                if q == "+" { min = 1 }
+                if q == "?" { max = 1 }
+                if q == "{" {
+                    min = number()
+                    max = min
+                    if peek() == "," {
+                        pos = pos + 1
+                        max = 0 - 1
+                        if peek() != "}" { max = number() }
+                    }
+                    if take() != "}" { fail("missing }") }
+                    if (max >= 0) && (max < min) { fail("max smaller than min") }
+                }
+                let lazy = false;
+                if peek() == "?" {
+                    lazy = true
+                    pos = pos + 1
+                }
+                let inner = List.cons(n, null);
+                n = node("repeat", "", inner, false, min, max, lazy)
+            }
+            n
+        }
+
+        fn sequence() {
+            let items = null;
+            while (error == "") && (pos < pattern.length) && (peek() != "|") && (peek() != ")") {
+                let item = repeated();
+                items = List.cons(item, items)
+            }
+            node("seq", "", List.reverse(items), false, 0, 0, false)
+        }
+
+        fn alternation() {
+            let first = sequence();
+            let items = List.cons(first, null);
+            while (error == "") && (peek() == "|") {
+                pos = pos + 1
+                let next = sequence();
+                items = List.cons(next, items)
+            }
+            node("alt", "", List.reverse(items), false, 0, 0, false)
+        }
+
+        let root = alternation();
+        if (error == "") && (pos < pattern.length) { fail("unmatched )") }
+        let res = { root: root, error: error };
+        res
+    }
+
+    // passt ein einzelnes Zeichen?
+    fn single(n, c) {
+        let hit = false;
+        if n.kind == "char" { hit = c == n.ch }
+        if n.kind == "any" { hit = c != Str.NL }
+        if n.kind == "class" {
+            let k = code(c);
+            let p = n.items;
+            while (p != null) && !hit {
+                let r = p.head;
+                if r.hi == null {
+                    hit = c == r.lo
+                } else {
+                    hit = (k >= r.lo) && (k <= r.hi)
+                }
+                p = p.tail
+            }
+            if n.neg { hit = !hit }
+        }
+        hit
+    }
+
+    fn has(l, x) {
+        let p = l;
+        let found = false;
+        while (p != null) && !found {
+            if p.head == x { found = true }
+            p = p.tail
+        }
+        found
+    }
+
+    // Alle moeglichen Endpositionen von n ab pos, beste zuerst und ohne
+    // Duplikate (dadurch kein exponentielles Backtracking)
+    fn ends(n, s, pos) {
+        let out = null;
+        let kind = n.kind;
+
+        if (kind == "char") || (kind == "any") || (kind == "class") {
+            if pos < s.length {
+                if single(n, s[pos]) { out = List.cons(pos + 1, null) }
+            }
+        }
+        if kind == "start" { if pos == 0 { out = List.cons(pos, null) } }
+        if kind == "end" { if pos == s.length { out = List.cons(pos, null) } }
+
+        if kind == "seq" {
+            let frontier = List.cons(pos, null);
+            let p = n.items;
+            while (p != null) && (frontier != null) {
+                let item = p.head;
+                let next = null;
+                let f = frontier;
+                while f != null {
+                    let e = ends(item, s, f.head);
+                    while e != null {
+                        if !has(next, e.head) { next = List.cons(e.head, next) }
+                        e = e.tail
+                    }
+                    f = f.tail
+                }
+                frontier = List.reverse(next)
+                p = p.tail
+            }
+            out = frontier
+        }
+
+        if kind == "alt" {
+            let found = null;
+            let p = n.items;
+            while p != null {
+                let e = ends(p.head, s, pos);
+                while e != null {
+                    if !has(found, e.head) { found = List.cons(e.head, found) }
+                    e = e.tail
+                }
+                p = p.tail
+            }
+            out = List.reverse(found)
+        }
+
+        if kind == "repeat" {
+            let list = n.items;
+            let child = list.head;
+            let min = n.min;
+            let max = n.max;
+            let lazy = n.lazy;
+            let ck = child.kind;
+
+            if (ck == "char") || (ck == "any") || (ck == "class") {
+                // schneller Weg ohne Rekursion
+                let count = 0;
+                let going = true;
+                while going && (pos + count < s.length) && ((max < 0) || (count < max)) {
+                    if single(child, s[pos + count]) { count = count + 1 } else { going = false }
+                }
+                // Liste von hinten bauen: greedy will das laengste zuerst
+                let k = min;
+                while k <= count {
+                    if lazy {
+                        out = List.cons(pos + count - (k - min), out)
+                    } else {
+                        out = List.cons(pos + k, out)
+                    }
+                    k = k + 1
+                }
+            } else {
+                let found = null;
+                let visited = null;
+
+                fn add(p) { if !has(found, p) { found = List.cons(p, found) } }
+
+                fn walk(at, count) {
+                    // ueber min hinaus reicht ein Besuch pro Position
+                    let skip = false;
+                    if (max < 0) && (count >= min) {
+                        skip = has(visited, at)
+                        if !skip { visited = List.cons(at, visited) }
+                    }
+                    if !skip {
+                        if lazy && (count >= min) { add(at) }
+                        if (max < 0) || (count < max) {
+                            let e = ends(child, s, at);
+                            while e != null {
+                                if (e.head != at) || (count < min) { walk(e.head, count + 1) }
+                                e = e.tail
+                            }
+                        }
+                        if !lazy && (count >= min) { add(at) }
+                    }
+                }
+
+                walk(pos, 0)
+                out = List.reverse(found)
+            }
+        }
+        out
+    }
+
+    // erster Treffer ab from
+    fn search(root, s, from) {
+        let start = from;
+        let found = false;
+        let end = 0;
+        while !found && (start <= s.length) {
+            let e = ends(root, s, start);
+            if e != null {
+                found = true
+                end = e.head
+            } else {
+                start = start + 1
+            }
+        }
+        let value = "";
+        if found { value = Str.slice(s, start, end) } else { start = 0 }
+        let res = { found: found, start: start, end: end, value: value };
+        res
+    }
+
+    fn find(pattern, s) {
+        let re = compile(pattern);
+        let m = { found: false, start: 0, end: 0, value: "" };
+        if re.error == "" { m = search(re.root, s, 0) }
+        let res = {
+            ok: re.error == "", found: m.found, start: m.start,
+            end: m.end, value: m.value, error: re.error
+        };
+        res
+    }
+
+    fn test(pattern, s) {
+        let r = find(pattern, s);
+        r.found
+    }
+
+    fn check(pattern) {
+        let re = compile(pattern);
+        re.error
+    }
+
+    // alle nicht ueberlappenden Treffer
+    fn matches(pattern, s) {
+        let re = compile(pattern);
+        let out = null;
+        let from = 0;
+        let lastEnd = 0 - 1;
+        let going = re.error == "";
+        while going && (from <= s.length) {
+            let m = search(re.root, s, from);
+            if !m.found {
+                going = false
+            } else {
+                // kein leerer Treffer direkt hinter dem vorherigen
+                if (m.end != m.start) || (m.start != lastEnd) {
+                    out = List.cons(m, out)
+                    lastEnd = m.end
+                }
+                if m.end > m.start { from = m.end } else { from = m.end + 1 }
+            }
+        }
+        List.reverse(out)
+    }
+
+    fn findAll(pattern, s) {
+        let p = matches(pattern, s);
+        let out = null;
+        while p != null {
+            let m = p.head;
+            out = List.cons(m.value, out)
+            p = p.tail
+        }
+        List.reverse(out)
+    }
+
+    fn replace(pattern, s, repl) {
+        let p = matches(pattern, s);
+        let out = "";
+        let last = 0;
+        while p != null {
+            let m = p.head;
+            out = out + Str.slice(s, last, m.start) + repl
+            last = m.end
+            p = p.tail
+        }
+        out + Str.slice(s, last, s.length)
+    }
+
+    fn split(pattern, s) {
+        let p = matches(pattern, s);
+        let out = null;
+        let last = 0;
+        while p != null {
+            let m = p.head;
+            if m.end > m.start {
+                out = List.cons(Str.slice(s, last, m.start), out)
+                last = m.end
+            }
+            p = p.tail
+        }
+        out = List.cons(Str.slice(s, last, s.length), out)
+        List.reverse(out)
+    }
+
+    { test: test, find: find, findAll: findAll, replace: replace, split: split, check: check }
+}
+
+const Regex = flingRegexModule();

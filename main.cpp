@@ -104,6 +104,11 @@ int main(int argc, char** argv)
         }
         for (int i = 1; i < argc; ++i)
         {
+            // alles nach "--" sind Argumente fuer das Skript (Arg.argv)
+            if (std::string(argv[i]) == "--")
+            {
+                break;
+            }
             ok = runFile(argv[i], arguments) && ok;
         }
         return ok ? 0 : 1;

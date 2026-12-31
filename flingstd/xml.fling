@@ -1,0 +1,418 @@
+// ===================================================================
+//  flingstd/xml.fling  -  einfacher XML-Parser
+// ===================================================================
+//
+//      import("@std_xml")
+//      let r = Xml.parse(text);               // r.ok, r.root, r.error, r.line
+//      let item = Xml.find(r.root, "channel/item");   // erstes oder null
+//      let all = Xml.findAll(r.root, "channel/item"); // List
+//      Xml.text(item)                         // Text inkl. Unterelemente
+//      Xml.attr(item, "id")                   // String oder null
+//      let s = Xml.stringify(r.root);
+//
+//  Ein Element hat name, attrs (Dict) und children (List aus Elementen
+//  und Strings). Pfade beginnen unterhalb des uebergebenen Elements.
+//
+//  Kommentare, <?...?> und DOCTYPE werden uebersprungen, CDATA bleibt
+//  Text. Reiner Leerraum zwischen Elementen entfaellt. Zahlen-Entities
+//  werden nur fuer druckbares ASCII dekodiert. Keine DTD-Pruefung,
+//  eigene Entities und Namespaces werden nicht aufgeloest.
+
+import("@std")
+
+fn flingXmlModule() {
+    let result = null;
+
+    fn isSpace(c) {
+        (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == "\r")
+    }
+
+    fn entity(name) {
+        const quote = Str.chr(34);
+        const single = Str.chr(39);
+        let out = "&" + name + ";";
+        if name == "lt" { out = "<" }
+        if name == "gt" { out = ">" }
+        if name == "amp" { out = "&" }
+        if name == "quot" { out = quote }
+        if name == "apos" { out = single }
+        if Str.startsWith(name, "#") {
+            let base = 10;
+            let i = 1;
+            if Str.startsWith(name, "#x") {
+                base = 16
+                i = 2
+            }
+            let code = 0;
+            let valid = i < name.length;
+            while valid && (i < name.length) {
+                let c = Str.ord(name[i]);
+                let d = 99;
+                if (c >= 48) && (c <= 57) { d = c - 48 }
+                if (c >= 65) && (c <= 70) { d = c - 55 }
+                if (c >= 97) && (c <= 102) { d = c - 87 }
+                if d >= base { valid = false } else { code = code * base + d }
+                i = i + 1
+            }
+            if valid {
+                let ch = Str.chr(code);
+                if ch.length > 0 { out = ch }
+            }
+        }
+        out
+    }
+
+    fn decode(s) {
+        let out = "";
+        let name = "";
+        let inside = false;
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            if c == "&" {
+                if inside { out = out + "&" + name }
+                inside = true
+                name = ""
+            } else {
+                if inside && (c == ";") {
+                    out = out + entity(name)
+                    inside = false
+                } else {
+                    if inside { name = name + c } else { out = out + c }
+                }
+            }
+            i = i + 1
+        }
+        if inside { out = out + "&" + name }
+        out
+    }
+
+    fn parse(text) {
+        const quote = Str.chr(34);
+        const single = Str.chr(39);
+        let pos = 0;
+        let line = 1;
+        let error = "";
+        let errLine = 0;
+
+        fn charAt(i) {
+            let c = "";
+            if i < text.length { c = text[i] }
+            c
+        }
+
+        fn fail(msg) {
+            if error == "" {
+                error = msg
+                errLine = line
+            }
+        }
+
+        fn advance() {
+            if charAt(pos) == Str.NL { line = line + 1 }
+            pos = pos + 1
+        }
+
+        fn looking(s) {
+            let same = true;
+            let i = 0;
+            while same && (i < s.length) {
+                if charAt(pos + i) != s[i] { same = false }
+                i = i + 1
+            }
+            same
+        }
+
+        fn skipSpace() {
+            while (pos < text.length) && isSpace(charAt(pos)) { advance() }
+        }
+
+        // Text bis einschliesslich end, ohne end
+        fn readUntil(end) {
+            let out = "";
+            while (pos < text.length) && !looking(end) {
+                out = out + charAt(pos)
+                advance()
+            }
+            if looking(end) { pos = pos + end.length } else { fail("missing " + end) }
+            out
+        }
+
+        fn doctype() {
+            let depth = 0;
+            let done = false;
+            while (pos < text.length) && !done {
+                let c = charAt(pos);
+                if c == "[" { depth = depth + 1 }
+                if c == "]" { depth = depth - 1 }
+                if (c == ">") && (depth == 0) { done = true }
+                advance()
+            }
+            if !done { fail("unterminated DOCTYPE") }
+        }
+
+        // Kommentare, <?...?> und DOCTYPE ausserhalb der Wurzel
+        fn skipMisc() {
+            let going = true;
+            while going && (error == "") {
+                skipSpace()
+                if looking("<!--") {
+                    pos = pos + 4
+                    readUntil("-->")
+                } else {
+                    if looking("<?") {
+                        pos = pos + 2
+                        readUntil("?>")
+                    } else {
+                        if looking("<!DOCTYPE") { doctype() } else { going = false }
+                    }
+                }
+            }
+        }
+
+        fn readName() {
+            let out = "";
+            let going = true;
+            while going && (pos < text.length) {
+                let c = charAt(pos);
+                if isSpace(c) || (c == ">") || (c == "/") || (c == "=") || (c == "<") {
+                    going = false
+                } else {
+                    out = out + c
+                    pos = pos + 1
+                }
+            }
+            if out == "" { fail("missing name") }
+            out
+        }
+
+        fn element() {
+            // pos steht auf <
+            pos = pos + 1
+            let name = readName();
+            let attrs = null;
+            let children = null;
+            let open = true;
+            let empty = false;
+
+            while open && (error == "") {
+                skipSpace()
+                if looking("/>") {
+                    pos = pos + 2
+                    empty = true
+                    open = false
+                } else {
+                    if looking(">") {
+                        pos = pos + 1
+                        open = false
+                    } else {
+                        if pos >= text.length {
+                            fail("unterminated tag " + name)
+                        } else {
+                            let key = readName();
+                            skipSpace()
+                            if charAt(pos) != "=" { fail("missing = after attribute " + key) } else {
+                                pos = pos + 1
+                                skipSpace()
+                                let q = charAt(pos);
+                                if (q != quote) && (q != single) { fail("attribute value needs quotes") } else {
+                                    pos = pos + 1
+                                    let raw = readUntil(q);
+                                    let p = attrs;
+                                    while p != null {
+                                        let other = p.head;
+                                        if other.key == key { fail("duplicate attribute " + key) }
+                                        p = p.tail
+                                    }
+                                    let entry = { key: key, val: decode(raw) };
+                                    attrs = List.cons(entry, attrs)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let buffer = "";
+            let cdata = false;
+
+            // gesammelten Text als Kind anhaengen
+            fn flush() {
+                let keep = cdata;
+                let i = 0;
+                while !keep && (i < buffer.length) {
+                    if !isSpace(buffer[i]) { keep = true }
+                    i = i + 1
+                }
+                if keep && (buffer != "") { children = List.cons(buffer, children) }
+                buffer = ""
+                cdata = false
+            }
+
+            let raw = "";
+            fn takeRaw() {
+                if raw != "" { buffer = buffer + decode(raw) }
+                raw = ""
+            }
+
+            let inside = !empty;
+            while inside && (error == "") {
+                if pos >= text.length {
+                    fail("missing </" + name + ">")
+                } else {
+                    if charAt(pos) != "<" {
+                        raw = raw + charAt(pos)
+                        advance()
+                    } else {
+                        takeRaw()
+                        if looking("<!--") {
+                            pos = pos + 4
+                            readUntil("-->")
+                        } else {
+                            if looking("<![CDATA[") {
+                                pos = pos + 9
+                                let data = readUntil("]]>");
+                                buffer = buffer + data
+                                cdata = true
+                            } else {
+                                if looking("<?") {
+                                    pos = pos + 2
+                                    readUntil("?>")
+                                } else {
+                                    flush()
+                                    if looking("</") {
+                                        pos = pos + 2
+                                        let closing = readName();
+                                        skipSpace()
+                                        if closing != name { fail("expected </" + name + "> but got </" + closing + ">") }
+                                        if charAt(pos) == ">" { pos = pos + 1 } else { fail("missing >") }
+                                        inside = false
+                                    } else {
+                                        let child = element();
+                                        children = List.cons(child, children)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let dict = { isDict: true, items: List.reverse(attrs) };
+            let node = { name: name, attrs: dict, children: List.reverse(children) };
+            node
+        }
+
+        let root = null;
+        skipMisc()
+        if error == "" {
+            if charAt(pos) != "<" { fail("no root element") } else { root = element() }
+        }
+        skipMisc()
+        if (error == "") && (pos < text.length) { fail("content after root element") }
+        if error != "" { root = null }
+
+        let res = { ok: error == "", root: root, error: error, line: errLine };
+        res
+    }
+
+    fn findAll(node, path) {
+        let current = List.cons(node, null);
+        let parts = Str.split(path, "/");
+        while parts != null {
+            let found = null;
+            let n = current;
+            while n != null {
+                let parent = n.head;
+                let c = parent.children;
+                while c != null {
+                    let child = c.head;
+                    if Type.of(child) != "string" {
+                        if child.name == parts.head { found = List.cons(child, found) }
+                    }
+                    c = c.tail
+                }
+                n = n.tail
+            }
+            current = List.reverse(found)
+            parts = parts.tail
+        }
+        current
+    }
+
+    fn find(node, path) {
+        let all = findAll(node, path);
+        let first = null;
+        if all != null { first = all.head }
+        first
+    }
+
+    fn text(node) {
+        let out = "";
+        let c = node.children;
+        while c != null {
+            let child = c.head;
+            if Type.of(child) == "string" { out = out + child } else { out = out + text(child) }
+            c = c.tail
+        }
+        out
+    }
+
+    fn attr(node, key) {
+        let found = null;
+        let dict = node.attrs;
+        let p = dict.items;
+        while p != null {
+            let entry = p.head;
+            if entry.key == key { found = entry.val }
+            p = p.tail
+        }
+        found
+    }
+
+    fn escape(s, inAttr) {
+        const quote = Str.chr(34);
+        let out = "";
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            let e = c;
+            if c == "&" { e = "&amp;" }
+            if c == "<" { e = "&lt;" }
+            if c == ">" { e = "&gt;" }
+            if inAttr && (c == quote) { e = "&quot;" }
+            out = out + e
+            i = i + 1
+        }
+        out
+    }
+
+    fn stringify(node) {
+        const quote = Str.chr(34);
+        let out = "<" + node.name;
+        let dict = node.attrs;
+        let p = dict.items;
+        while p != null {
+            let entry = p.head;
+            out = out + " " + entry.key + "=" + quote + escape(entry.val, true) + quote
+            p = p.tail
+        }
+        if node.children == null {
+            out = out + "/>"
+        } else {
+            out = out + ">"
+            let c = node.children;
+            while c != null {
+                let child = c.head;
+                if Type.of(child) == "string" { out = out + escape(child, false) } else { out = out + stringify(child) }
+                c = c.tail
+            }
+            out = out + "</" + node.name + ">"
+        }
+        out
+    }
+
+    { parse: parse, find: find, findAll: findAll, text: text, attr: attr, stringify: stringify }
+}
+
+const Xml = flingXmlModule();

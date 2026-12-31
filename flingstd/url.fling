@@ -1,0 +1,179 @@
+// ===================================================================
+//  flingstd/url.fling  -  URLs und Query-Strings zerlegen
+// ===================================================================
+//
+//      import("@std_url")
+//      let u = Url.parse("https://host:8080/pfad?q=a+b#x");
+//      println(Dict.get(u.params, "q"))        // a b
+//      let p = Url.parseQuery("a=1&b=2");      // Dict
+//
+//  u.ok, u.scheme, u.user, u.host, u.port (String), u.path,
+//  u.query (roh), u.params (Dict), u.fragment, u.error
+//
+//  Nur absolute URLs mit "://". Doppelte Parameter: der letzte gilt.
+//  %XX wird nur fuer druckbares ASCII dekodiert, alles andere
+//  (z.B. Umlaute) bleibt als %XX stehen.
+
+import("@std")
+
+fn flingUrlModule() {
+    let result = null;
+
+    fn hex(c) {
+        let code = Str.ord(c);
+        let v = 0 - 1;
+        if (code >= 48) && (code <= 57) { v = code - 48 }
+        if (code >= 65) && (code <= 70) { v = code - 55 }
+        if (code >= 97) && (code <= 102) { v = code - 87 }
+        v
+    }
+
+    fn decodeWith(s, plus) {
+        let out = "";
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            let ch = "";
+            if (c == "%") && (i + 2 < s.length) {
+                let a = hex(s[i + 1]);
+                let b = hex(s[i + 2]);
+                if (a >= 0) && (b >= 0) { ch = Str.chr(a * 16 + b) }
+            }
+            if ch.length > 0 {
+                out = out + ch
+                i = i + 3
+            } else {
+                if (c == "+") && plus { out = out + " " } else { out = out + c }
+                i = i + 1
+            }
+        }
+        out
+    }
+
+    fn decode(s) { decodeWith(s, false) }
+
+    fn parseQuery(q) {
+        let params = Dict.new();
+        let key = "";
+        let value = "";
+        let inValue = false;
+        let i = 0;
+        if q.length > 0 {
+            if q[0] == "?" { i = 1 }
+        }
+
+        fn add() {
+            if (key.length > 0) || inValue {
+                params = Dict.set(params, decodeWith(key, true), decodeWith(value, true))
+            }
+            key = ""
+            value = ""
+            inValue = false
+        }
+
+        while i < q.length {
+            let c = q[i];
+            if c == "&" {
+                add()
+            } else {
+                if (c == "=") && !inValue {
+                    inValue = true
+                } else {
+                    if inValue { value = value + c } else { key = key + c }
+                }
+            }
+            i = i + 1
+        }
+        add()
+        params
+    }
+
+    // Position des ersten Zeichens aus chars ab start, sonst s.length
+    fn until(s, chars, start) {
+        let i = start;
+        let found = false;
+        while (i < s.length) && !found {
+            if Str.contains(chars, s[i]) { found = true } else { i = i + 1 }
+        }
+        i
+    }
+
+    fn validPort(p) {
+        let ok = true;
+        let i = 0;
+        while ok && (i < p.length) {
+            let code = Str.ord(p[i]);
+            if (code < 48) || (code > 57) { ok = false }
+            i = i + 1
+        }
+        ok
+    }
+
+    fn parse(url) {
+        let scheme = "";
+        let user = "";
+        let host = "";
+        let port = "";
+        let path = "";
+        let query = "";
+        let fragment = "";
+        let error = "";
+
+        let sep = Str.indexOf(url, "://");
+        if sep < 1 {
+            error = "missing scheme"
+        } else {
+            scheme = Str.lower(Str.slice(url, 0, sep))
+            let start = sep + 3;
+            let end = until(url, "/?#", start);
+            let authority = Str.slice(url, start, end);
+
+            // das letzte @ trennt die Zugangsdaten ab
+            let at = 0 - 1;
+            let i = 0;
+            while i < authority.length {
+                if authority[i] == "@" { at = i }
+                i = i + 1
+            }
+            if at >= 0 {
+                user = Str.slice(authority, 0, at)
+                authority = Str.slice(authority, at + 1, authority.length)
+            }
+
+            // [IPv6] enthaelt selbst Doppelpunkte
+            let from = 0;
+            if Str.startsWith(authority, "[") {
+                from = until(authority, "]", 0)
+                if from == authority.length { error = "unterminated [ in host" }
+            }
+            let colon = until(authority, ":", from);
+            host = Str.slice(authority, 0, colon)
+            port = Str.slice(authority, colon + 1, authority.length)
+            if !validPort(port) { error = "invalid port" }
+
+            let q = until(url, "?#", end);
+            path = Str.slice(url, end, q)
+            let hash = until(url, "#", q);
+            query = Str.slice(url, q + 1, hash)
+            fragment = Str.slice(url, hash + 1, url.length)
+        }
+
+        let res = {
+            ok: error == "",
+            scheme: scheme,
+            user: user,
+            host: host,
+            port: port,
+            path: path,
+            query: query,
+            params: parseQuery(query),
+            fragment: fragment,
+            error: error
+        };
+        res
+    }
+
+    { parse: parse, parseQuery: parseQuery, decode: decode }
+}
+
+const Url = flingUrlModule();

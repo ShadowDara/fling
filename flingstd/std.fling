@@ -1023,7 +1023,7 @@ fn flingRepr(x) {
     fn dictEntry(p) { str(p.key) + ": " + flingRepr(p.val) }
     if t == "null" { out = "null" }
     if t == "bool" { if x { out = "true" } else { out = "false" } }
-    if t == "number" { out = Str.num(x) }
+    if (t == "number") || (t == "int") || (t == "float") { out = Str.num(x) }
     if t == "string" { out = "'" + x + "'" }
     if t == "array" {
         out = "["

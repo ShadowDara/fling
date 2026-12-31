@@ -1,0 +1,41 @@
+// ===================================================================
+//  flingstd/stack.fling  -  Stapel (LIFO)
+// ===================================================================
+//
+//      import("@std_stack")
+//      let s = Stack.push(Stack.new(), 1);
+//      Stack.peek(s)          // 1
+//      s = Stack.pop(s)       // neuer Stapel ohne das oberste Element
+//
+//  s.size ist die Anzahl. peek liefert null bei leerem Stapel.
+
+import("@std")
+
+fn flingStackModule() {
+    let result = null;
+
+    fn make(items, size) {
+        let s = { items: items, size: size };
+        s
+    }
+
+    fn new() { make(null, 0) }
+    fn isEmpty(s) { s.size == 0 }
+    fn push(s, x) { make(List.cons(x, s.items), s.size + 1) }
+
+    fn peek(s) {
+        let top = null;
+        if s.size > 0 { top = s.items.head }
+        top
+    }
+
+    fn pop(s) {
+        let r = s;
+        if s.size > 0 { r = make(s.items.tail, s.size - 1) }
+        r
+    }
+
+    { new: new, isEmpty: isEmpty, push: push, peek: peek, pop: pop }
+}
+
+const Stack = flingStackModule();

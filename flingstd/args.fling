@@ -1,0 +1,241 @@
+// ===================================================================
+//  flingstd/args.fling  -  Kommandozeile auswerten
+// ===================================================================
+//
+//      import("@std_args")
+//      let spec = Args.new("gruss", "Sagt Hallo");
+//      spec = Args.flag(spec, "laut", "l", "in Grossbuchstaben")
+//      spec = Args.option(spec, "name", "n", "Welt", "wen gruessen")
+//      let r = Args.parse(spec, Args.raw());
+//
+//      fling-lang gruss.fl -- --name Ada -l
+//
+//  r.ok, r.error, r.help (bei -h/--help), r.rest (List der uebrigen)
+//  Args.get(r, "name")   Wert (String), bei Flags true/false
+//  Args.help(spec)       Hilfetext
+//
+//  Moeglich: --name x, --name=x, -n x, -nx, -abc (mehrere Flags),
+//  "--" beendet die Optionen. Kurzname "" = keiner.
+
+import("@std")
+import("@std_arg")
+
+fn flingArgsModule() {
+    let result = null;
+
+    fn make(name, about, options) {
+        let s = { name: name, about: about, options: options };
+        s
+    }
+
+    fn new(name, about) { make(name, about, null) }
+
+    fn add(spec, long, short, isFlag, fallback, help) {
+        let o = { long: long, short: short, isFlag: isFlag, fallback: fallback, help: help };
+        make(spec.name, spec.about, List.cons(o, spec.options))
+    }
+
+    fn flag(spec, long, short, help) { add(spec, long, short, true, false, help) }
+    fn option(spec, long, short, fallback, help) { add(spec, long, short, false, fallback, help) }
+
+    // Argumente des Skripts: alles nach "--", sonst ab dem dritten
+    fn raw() {
+        const argv = Arg.argv;
+        let start = 2;
+        let i = argv.length - 1;
+        while i >= 0 {
+            if argv[i] == "--" { start = i + 1 }
+            i = i - 1
+        }
+        let out = null;
+        let k = argv.length - 1;
+        while k >= start {
+            out = List.cons(argv[k], out)
+            k = k - 1
+        }
+        out
+    }
+
+    fn lookup(options, key, byShort) {
+        let p = options;
+        let found = null;
+        while (p != null) && (found == null) {
+            let o = p.head;
+            let name = o.long;
+            if byShort { name = o.short }
+            if (name == key) && (key != "") { found = o }
+            p = p.tail
+        }
+        found
+    }
+
+    // args: List oder Array von Strings
+    fn parse(spec, args) {
+        let input = args;
+        if Type.of(args) == "array" {
+            input = null
+            let i = args.length - 1;
+            while i >= 0 {
+                input = List.cons(args[i], input)
+                i = i - 1
+            }
+        }
+
+        // rueckwaerts: der erste Treffer pro Name gilt
+        let values = null;
+        let rest = null;
+        let error = "";
+        let help = false;
+        let onlyRest = false;
+        // Option, die auf ihren Wert wartet
+        let pending = "";
+        let pendingAs = "";
+
+        fn set(key, value) {
+            let e = { key: key, val: value };
+            values = List.cons(e, values)
+        }
+
+        fn fail(msg) { if error == "" { error = msg } }
+
+        fn long(arg) {
+            let name = Str.slice(arg, 2, arg.length);
+            let value = null;
+            let eq = Str.indexOf(name, "=");
+            if eq >= 0 {
+                value = Str.slice(name, eq + 1, name.length)
+                name = Str.slice(name, 0, eq)
+            }
+            let o = lookup(spec.options, name, false);
+            if o == null {
+                if name == "help" { help = true } else { fail("unknown option --" + name) }
+            } else {
+                if o.isFlag {
+                    if value != null { fail("--" + name + " takes no value") }
+                    set(o.long, true)
+                } else {
+                    if value != null { set(o.long, value) } else {
+                        pending = o.long
+                        pendingAs = arg
+                    }
+                }
+            }
+        }
+
+        fn short(arg) {
+            let i = 1;
+            let going = true;
+            while going && (i < arg.length) {
+                let c = arg[i];
+                let o = lookup(spec.options, c, true);
+                if o == null {
+                    if c == "h" { help = true } else {
+                        fail("unknown option -" + c)
+                        going = false
+                    }
+                } else {
+                    if o.isFlag {
+                        set(o.long, true)
+                    } else {
+                        let attached = Str.slice(arg, i + 1, arg.length);
+                        if attached != "" { set(o.long, attached) } else {
+                            pending = o.long
+                            pendingAs = "-" + c
+                        }
+                        going = false
+                    }
+                }
+                i = i + 1
+            }
+        }
+
+        // -5 oder - sind keine Optionen
+        fn isOption(a) {
+            let yes = false;
+            if a.length > 1 {
+                if a[0] == "-" {
+                    let code = Str.ord(a[1]);
+                    yes = (code < 48) || (code > 57)
+                }
+            }
+            yes
+        }
+
+        let p = input;
+        while (p != null) && (error == "") {
+            let a = p.head;
+            if pending != "" {
+                set(pending, a)
+                pending = ""
+            } else {
+                if onlyRest || !isOption(a) {
+                    rest = List.cons(a, rest)
+                } else {
+                    if a == "--" { onlyRest = true } else {
+                        if Str.startsWith(a, "--") { long(a) } else { short(a) }
+                    }
+                }
+            }
+            p = p.tail
+        }
+        if pending != "" { fail("missing value for " + pendingAs) }
+
+        // Standardwerte hinten anhaengen
+        let all = List.reverse(values);
+        let merged = null;
+        let o = spec.options;
+        while o != null {
+            let opt = o.head;
+            let value = opt.fallback;
+            let v = all;
+            while v != null {
+                let entry = v.head;
+                if entry.key == opt.long { value = entry.val }
+                v = v.tail
+            }
+            let e = { key: opt.long, val: value };
+            merged = List.cons(e, merged)
+            o = o.tail
+        }
+
+        let res = {
+            ok: error == "", error: error, help: help,
+            values: merged, rest: List.reverse(rest)
+        };
+        res
+    }
+
+    fn get(r, key) {
+        let p = r.values;
+        let found = null;
+        while p != null {
+            let entry = p.head;
+            if entry.key == key { found = entry.val }
+            p = p.tail
+        }
+        found
+    }
+
+    fn help(spec) {
+        let out = spec.name + " - " + spec.about + Str.NL + Str.NL + "Optionen:";
+        let p = List.reverse(spec.options);
+        while p != null {
+            let o = p.head;
+            let left = "    ";
+            if o.short != "" { left = "-" + o.short + ", " }
+            left = left + "--" + o.long
+            if !o.isFlag { left = left + " <wert>" }
+            let text = o.help;
+            if !o.isFlag {
+                if o.fallback != null { text = text + " (Standard: " + str(o.fallback) + ")" }
+            }
+            out = out + Str.NL + "  " + Str.padRight(left, 26, " ") + text
+            p = p.tail
+        }
+        out + Str.NL + "  " + Str.padRight("-h, --help", 26, " ") + "diese Hilfe"
+    }
+
+    { new: new, flag: flag, option: option, raw: raw, parse: parse, get: get, help: help }
+}
+
+const Args = flingArgsModule();

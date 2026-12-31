@@ -63,5 +63,23 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/std/std.hpp");
     println!("cargo:rerun-if-changed=flingstd/std.fling");
     println!("cargo:rerun-if-changed=flingstd/json.fling");
+    println!("cargo:rerun-if-changed=flingstd/jsonc.fling");
+    println!("cargo:rerun-if-changed=flingstd/csv.fling");
+    println!("cargo:rerun-if-changed=flingstd/env.fling");
+    println!("cargo:rerun-if-changed=flingstd/url.fling");
+    println!("cargo:rerun-if-changed=flingstd/semver.fling");
+    println!("cargo:rerun-if-changed=flingstd/test.fling");
+    println!("cargo:rerun-if-changed=flingstd/log.fling");
+    println!("cargo:rerun-if-changed=flingstd/set.fling");
+    println!("cargo:rerun-if-changed=flingstd/stack.fling");
+    println!("cargo:rerun-if-changed=flingstd/queue.fling");
+    println!("cargo:rerun-if-changed=flingstd/json_stringify.fling");
+    println!("cargo:rerun-if-changed=flingstd/result.fling");
+    println!("cargo:rerun-if-changed=flingstd/template.fling");
+    println!("cargo:rerun-if-changed=flingstd/vdf.fling");
+    println!("cargo:rerun-if-changed=flingstd/xml.fling");
+    println!("cargo:rerun-if-changed=flingstd/regex.fling");
+    println!("cargo:rerun-if-changed=flingstd/format.fling");
+    println!("cargo:rerun-if-changed=flingstd/args.fling");
     println!("cargo:rerun-if-changed=flingstd/___intern_runner.fling");
 }

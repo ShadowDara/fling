@@ -212,6 +212,204 @@ void envirment::setupStandardEnvironment(Environment& env)
                         return RuntimeVal::Boolean(true);
                     }
 
+                    // load jsonc lib
+                    else if (path == "@std_jsonc")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_JSONC);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load csv lib
+                    else if (path == "@std_csv")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_CSV);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load env lib
+                    else if (path == "@std_env")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_ENV);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load url lib
+                    else if (path == "@std_url")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_URL);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load semver lib
+                    else if (path == "@std_semver")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_SEMVER);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load test lib
+                    else if (path == "@std_test")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_TEST);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load log lib
+                    else if (path == "@std_log")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_LOG);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load set lib
+                    else if (path == "@std_set")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_SET);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load stack lib
+                    else if (path == "@std_stack")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_STACK);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load queue lib
+                    else if (path == "@std_queue")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_QUEUE);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load json stringify lib
+                    else if (path == "@std_json_stringify")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_JSON_STRINGIFY);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load result lib
+                    else if (path == "@std_result")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_RESULT);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load template lib
+                    else if (path == "@std_template")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_TEMPLATE);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load vdf lib
+                    else if (path == "@std_vdf")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_VDF);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load xml lib
+                    else if (path == "@std_xml")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_XML);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load regex lib
+                    else if (path == "@std_regex")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_REGEX);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load format lib
+                    else if (path == "@std_format")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_FORMAT);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // load args lib
+                    else if (path == "@std_args")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(FLING_STD_ARGS);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
                     // load color lib
                     else if (path == "@std_color")
                     {

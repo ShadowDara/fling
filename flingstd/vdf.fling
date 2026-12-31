@@ -1,0 +1,259 @@
+// ===================================================================
+//  flingstd/vdf.fling  -  Valve Data Format (Text), z.B. Steam
+// ===================================================================
+//
+//      import("@std_vdf")
+//      let r = Vdf.parse(text);          // r.ok, r.data, r.error, r.line
+//      Vdf.get(r.data, "AppState/name")  // null, wenn es den Pfad nicht gibt
+//      let s = Vdf.stringify(r.data);
+//
+//  data ist ein Dict, Abschnitte sind wieder Dicts, Werte Strings.
+//  // Kommentare und Keys ohne Quotes sind erlaubt, Bedingungen wie
+//  [$WIN32] werden ignoriert, #base wird nicht nachgeladen.
+//  Doppelte Keys: der letzte gilt (Gross/Klein wird unterschieden).
+//  Binaeres VDF (z.B. shortcuts.vdf) wird nicht unterstuetzt.
+
+import("@std")
+
+fn flingVdfModule() {
+    let result = null;
+
+    fn isSpace(c) {
+        (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == "\r")
+    }
+
+    fn parse(text) {
+        const quote = Str.chr(34);
+        const backslash = Str.chr(92);
+        let pos = 0;
+        let line = 1;
+        let error = "";
+        let errLine = 0;
+
+        fn charAt(i) {
+            let c = "";
+            if i < text.length { c = text[i] }
+            c
+        }
+
+        fn fail(msg, at) {
+            if error == "" {
+                error = msg
+                errLine = at
+            }
+        }
+
+        // Leerraum, Kommentare und [Bedingungen] ueberspringen
+        fn skip() {
+            let going = true;
+            while going && (pos < text.length) {
+                let c = text[pos];
+                if isSpace(c) {
+                    if c == Str.NL { line = line + 1 }
+                    pos = pos + 1
+                } else {
+                    if (c == "/") && (charAt(pos + 1) == "/") {
+                        while (pos < text.length) && (charAt(pos) != Str.NL) { pos = pos + 1 }
+                    } else {
+                        if c == "[" {
+                            while (pos < text.length) && (charAt(pos) != "]") && (charAt(pos) != Str.NL) { pos = pos + 1 }
+                            if charAt(pos) == "]" { pos = pos + 1 }
+                        } else {
+                            going = false
+                        }
+                    }
+                }
+            }
+        }
+
+        fn quoted() {
+            let start = line;
+            let out = "";
+            let closed = false;
+            pos = pos + 1
+            while (pos < text.length) && !closed {
+                let c = text[pos];
+                if c == quote {
+                    closed = true
+                } else {
+                    if (c == backslash) && (pos + 1 < text.length) {
+                        pos = pos + 1
+                        let e = text[pos];
+                        if e == "n" { out = out + Str.NL } else {
+                        if e == "t" { out = out + Str.TAB } else {
+                        if (e == quote) || (e == backslash) { out = out + e } else {
+                            out = out + backslash + e
+                        } } }
+                    } else {
+                        if c == Str.NL { line = line + 1 }
+                        out = out + c
+                    }
+                }
+                pos = pos + 1
+            }
+            if !closed { fail("unterminated string", start) }
+            out
+        }
+
+        fn bare() {
+            let out = "";
+            let going = true;
+            while going && (pos < text.length) {
+                let c = text[pos];
+                if isSpace(c) || (c == "{") || (c == "}") || (c == quote) {
+                    going = false
+                } else {
+                    out = out + c
+                    pos = pos + 1
+                }
+            }
+            out
+        }
+
+        // kind: "str", "{", "}" oder "end"
+        fn next() {
+            skip()
+            let kind = "end";
+            let value = "";
+            if pos < text.length {
+                let c = text[pos];
+                if (c == "{") || (c == "}") {
+                    kind = c
+                    pos = pos + 1
+                } else {
+                    kind = "str"
+                    if c == quote { value = quoted() } else { value = bare() }
+                }
+            }
+            let t = { kind: kind, value: value };
+            t
+        }
+
+        // Dict.set ist sehr langsam, deshalb wird das Dict hier direkt
+        // gebaut. entries ist rueckwaerts: der erste Treffer pro Key gilt.
+        fn toDict(entries) {
+            let items = null;
+            let p = entries;
+            while p != null {
+                let entry = p.head;
+                let seen = false;
+                let q = items;
+                while (q != null) && !seen {
+                    let other = q.head;
+                    if other.key == entry.key { seen = true }
+                    q = q.tail
+                }
+                if !seen { items = List.cons(entry, items) }
+                p = p.tail
+            }
+            let d = { isDict: true, items: items };
+            d
+        }
+
+        fn entryOf(k, v) {
+            let e = { key: k, val: v };
+            e
+        }
+
+        fn block(nested) {
+            let entries = null;
+            let going = true;
+            while going && (error == "") {
+                let key = next();
+                if key.kind == "end" {
+                    if nested { fail("missing }", line) }
+                    going = false
+                } else {
+                    if key.kind == "}" {
+                        if !nested { fail("unexpected }", line) }
+                        going = false
+                    } else {
+                        if key.kind == "{" {
+                            fail("expected a key before {", line)
+                        } else {
+                            let val = next();
+                            if val.kind == "str" {
+                                entries = List.cons(entryOf(key.value, val.value), entries)
+                            } else {
+                                if val.kind == "{" {
+                                    let child = block(true);
+                                    entries = List.cons(entryOf(key.value, child), entries)
+                                } else {
+                                    fail("key without value", line)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            toDict(entries)
+        }
+
+        let data = block(false);
+        if error != "" { data = null }
+        let res = { ok: error == "", data: data, error: error, line: errLine };
+        res
+    }
+
+    // Pfad mit / getrennt
+    fn get(data, path) {
+        let current = data;
+        let parts = Str.split(path, "/");
+        while parts != null {
+            let found = null;
+            if Type.of(current) == "dict" {
+                let p = current.items;
+                while p != null {
+                    let entry = p.head;
+                    if entry.key == parts.head { found = entry.val }
+                    p = p.tail
+                }
+            }
+            current = found
+            parts = parts.tail
+        }
+        current
+    }
+
+    fn escape(s) {
+        const quote = Str.chr(34);
+        const backslash = Str.chr(92);
+        let out = quote;
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            let e = c;
+            if c == quote { e = backslash + quote }
+            if c == backslash { e = backslash + backslash }
+            if c == Str.NL { e = backslash + "n" }
+            if c == Str.TAB { e = backslash + "t" }
+            out = out + e
+            i = i + 1
+        }
+        out + quote
+    }
+
+    fn write(data, pad) {
+        let out = "";
+        let p = data.items;
+        while p != null {
+            let entry = p.head;
+            let value = entry.val;
+            if Type.of(value) == "dict" {
+                let inner = write(value, pad + Str.TAB);
+                out = out + pad + escape(str(entry.key)) + Str.NL
+                out = out + pad + "{" + Str.NL + inner + pad + "}" + Str.NL
+            } else {
+                out = out + pad + escape(str(entry.key)) + Str.TAB + Str.TAB + escape(str(value)) + Str.NL
+            }
+            p = p.tail
+        }
+        out
+    }
+
+    fn stringify(data) { write(data, "") }
+
+    { parse: parse, get: get, stringify: stringify }
+}
+
+const Vdf = flingVdfModule();

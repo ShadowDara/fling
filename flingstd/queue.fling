@@ -1,0 +1,49 @@
+// ===================================================================
+//  flingstd/queue.fling  -  Warteschlange (FIFO)
+// ===================================================================
+//
+//      import("@std_queue")
+//      let q = Queue.push(Queue.new(), 1);
+//      Queue.peek(q)          // vorderstes Element
+//      q = Queue.pop(q)       // neue Schlange ohne dieses Element
+//
+//  q.size ist die Anzahl. peek liefert null bei leerer Schlange.
+//  Intern zwei Listen: front (Ausgang) und back (Eingang, rueckwaerts).
+
+import("@std")
+
+fn flingQueueModule() {
+    let result = null;
+
+    // front ist nur leer, wenn die ganze Schlange leer ist
+    fn make(front, back, size) {
+        let f = front;
+        let b = back;
+        if f == null {
+            f = List.reverse(b)
+            b = null
+        }
+        let q = { front: f, back: b, size: size };
+        q
+    }
+
+    fn new() { make(null, null, 0) }
+    fn isEmpty(q) { q.size == 0 }
+    fn push(q, x) { make(q.front, List.cons(x, q.back), q.size + 1) }
+
+    fn peek(q) {
+        let first = null;
+        if q.size > 0 { first = q.front.head }
+        first
+    }
+
+    fn pop(q) {
+        let r = q;
+        if q.size > 0 { r = make(q.front.tail, q.back, q.size - 1) }
+        r
+    }
+
+    { new: new, isEmpty: isEmpty, push: push, peek: peek, pop: pop }
+}
+
+const Queue = flingQueueModule();

@@ -1,0 +1,153 @@
+// ===================================================================
+//  flingstd/jsonc.fling  -  JSONC nach JSON
+// ===================================================================
+//
+//      import("@std_jsonc")
+//      let r = Jsonc.toJson(text);
+//
+//  Entfernt // und /* */ Kommentare sowie Kommas vor } und ].
+//  Strings und Formatierung bleiben erhalten, das Ergebnis ist
+//  echtes JSON (mit doppelten Anfuehrungszeichen).
+//
+//    ok      true/false
+//    json    das JSON ("" bei Fehler)
+//    error   Fehlertext ("" wenn ok)
+//    errPos  Zeichenposition; Kommentare werden durch Leerzeichen
+//            ersetzt, deshalb passt sie zum Original
+
+import("@std")
+import("@std_json")
+
+fn flingJsoncModule() {
+    let result = null;
+
+    fn toJson(text) {
+        const quote = Str.chr(34);
+        const backslash = Str.chr(92);
+        const CR = "\r";
+
+        let out = "";
+        // ein Komma wird zurueckgehalten, bis klar ist, was folgt
+        let comma = false;
+        let held = "";
+        // letztes bedeutsames Zeichen: erkennt [,] und {,}
+        let last = "";
+        let pos = 0;
+        let failed = false;
+        let errPos = 0;
+
+        fn charAt(i) {
+            let c = "";
+            if i < text.length { c = text[i] }
+            c
+        }
+
+        fn isSpace(c) {
+            (c == " ") || (c == Str.TAB) || (c == Str.NL) || (c == CR)
+        }
+
+        fn emit(s) {
+            if comma { held = held + s } else { out = out + s }
+        }
+
+        fn flush(keep) {
+            if comma {
+                if keep { out = out + "," + held } else { out = out + " " + held }
+                comma = false
+                held = ""
+            }
+        }
+
+        fn lineComment() {
+            let c = charAt(pos);
+            while (pos < text.length) && (c != Str.NL) && (c != CR) {
+                emit(" ")
+                pos = pos + 1
+                c = charAt(pos)
+            }
+        }
+
+        fn blockComment() {
+            let start = pos;
+            let closed = false;
+            emit("  ")
+            pos = pos + 2
+            while (pos < text.length) && !closed {
+                let c = charAt(pos);
+                if (c == "*") && (charAt(pos + 1) == "/") {
+                    emit("  ")
+                    pos = pos + 2
+                    closed = true
+                } else {
+                    if (c == Str.NL) || (c == CR) { emit(c) } else { emit(" ") }
+                    pos = pos + 1
+                }
+            }
+            if !closed {
+                failed = true
+                errPos = start
+            }
+        }
+
+        fn string() {
+            let going = true;
+            out = out + quote
+            pos = pos + 1
+            while (pos < text.length) && going {
+                let c = charAt(pos);
+                out = out + c
+                pos = pos + 1
+                if c == backslash {
+                    out = out + charAt(pos)
+                    pos = pos + 1
+                } else {
+                    if c == quote { going = false }
+                }
+            }
+        }
+
+        while (pos < text.length) && !failed {
+            let c = charAt(pos);
+            let next = charAt(pos + 1);
+            if (c == "/") && (next == "/") {
+                lineComment()
+            } else { if (c == "/") && (next == "*") {
+                blockComment()
+            } else { if isSpace(c) {
+                emit(c)
+                pos = pos + 1
+            } else { if (c == ",") && (last != "[") && (last != "{") && (last != ",") && (last != "") {
+                flush(true)
+                comma = true
+                last = c
+                pos = pos + 1
+            } else {
+                flush((c != "}") && (c != "]"))
+                last = c
+                if c == quote {
+                    string()
+                } else {
+                    out = out + c
+                    pos = pos + 1
+                }
+            } } } }
+        }
+        flush(true)
+
+        let res = { ok: false, json: "", error: "unterminated block comment", errPos: errPos };
+        if !failed {
+            // Ergebnis mit dem JSON-Parser pruefen
+            let check = Json.parse(out);
+            if check.ok {
+                res = { ok: true, json: out, error: "", errPos: 0 }
+            } else {
+                res = { ok: false, json: "", error: check.error, errPos: check.errPos }
+            }
+        }
+        res
+    }
+
+    { toJson: toJson }
+}
+
+const Jsonc = flingJsoncModule();

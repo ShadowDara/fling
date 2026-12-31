@@ -1,0 +1,191 @@
+// ===================================================================
+//  flingstd/semver.fling  -  Semantic Versioning 2.0.0
+// ===================================================================
+//
+//      import("@std_semver")
+//      let v = SemVer.parse("1.4.0-beta.2+build.7");
+//      SemVer.compare("1.0.0-rc.1", "1.0.0")     // -1
+//
+//  parse: ok, major, minor, patch (Zahlen), pre, build (Strings), error
+//  compare: -1, 0 oder 1; null, wenn eine Version ungueltig ist.
+//  Build-Metadaten zaehlen beim Vergleich nicht.
+
+import("@std")
+
+fn flingSemVerModule() {
+    let result = null;
+
+    fn isDigit(c) {
+        let code = Str.ord(c);
+        (code >= 48) && (code <= 57)
+    }
+
+    fn isNumber(s) {
+        let ok = s.length > 0;
+        let i = 0;
+        while ok && (i < s.length) {
+            if !isDigit(s[i]) { ok = false }
+            i = i + 1
+        }
+        ok
+    }
+
+    // Zahl ohne fuehrende Null
+    fn isCore(s) {
+        let ok = isNumber(s);
+        if ok && (s.length > 1) { ok = s[0] != "0" }
+        ok
+    }
+
+    fn toNum(s) {
+        let n = 0;
+        let i = 0;
+        while i < s.length {
+            n = n * 10 + (Str.ord(s[i]) - 48)
+            i = i + 1
+        }
+        n
+    }
+
+    fn isIdentChar(c) {
+        let code = Str.ord(c);
+        ((code >= 65) && (code <= 90)) || ((code >= 97) && (code <= 122)) || isDigit(c) || (c == "-")
+    }
+
+    // durch Punkte getrennte Bezeichner (pre bzw. build)
+    fn validIdents(s, noLeadingZero) {
+        let ok = true;
+        let part = "";
+        let i = 0;
+
+        fn check() {
+            if part.length == 0 { ok = false }
+            if noLeadingZero && isNumber(part) {
+                if !isCore(part) { ok = false }
+            }
+            part = ""
+        }
+
+        while i < s.length {
+            let c = s[i];
+            if c == "." {
+                check()
+            } else {
+                if !isIdentChar(c) { ok = false }
+                part = part + c
+            }
+            i = i + 1
+        }
+        check()
+        ok
+    }
+
+    fn parse(version) {
+        let core = version;
+        let pre = "";
+        let build = "";
+        let error = "";
+
+        let plus = Str.indexOf(core, "+");
+        if plus >= 0 {
+            build = Str.slice(core, plus + 1, core.length)
+            core = Str.slice(core, 0, plus)
+            if !validIdents(build, false) { error = "invalid build metadata" }
+        }
+        let dash = Str.indexOf(core, "-");
+        if dash >= 0 {
+            pre = Str.slice(core, dash + 1, core.length)
+            core = Str.slice(core, 0, dash)
+            if !validIdents(pre, true) { error = "invalid pre-release" }
+        }
+
+        let parts = Str.split(core, ".");
+        let major = 0;
+        let minor = 0;
+        let patch = 0;
+        if List.len(parts) != 3 {
+            error = "expected MAJOR.MINOR.PATCH"
+        } else {
+            let a = List.get(parts, 0);
+            let b = List.get(parts, 1);
+            let c = List.get(parts, 2);
+            if isCore(a) && isCore(b) && isCore(c) {
+                major = toNum(a)
+                minor = toNum(b)
+                patch = toNum(c)
+            } else {
+                error = "invalid number"
+            }
+        }
+
+        let res = {
+            ok: error == "",
+            major: major,
+            minor: minor,
+            patch: patch,
+            pre: pre,
+            build: build,
+            error: error
+        };
+        res
+    }
+
+    fn cmpNum(a, b) {
+        let r = 0;
+        if a < b { r = 0 - 1 }
+        if a > b { r = 1 }
+        r
+    }
+
+    fn cmpIdent(a, b) {
+        let an = isNumber(a);
+        let bn = isNumber(b);
+        let r = 0;
+        if an && bn {
+            r = cmpNum(toNum(a), toNum(b))
+        } else {
+            // Zahlen sind kleiner als Text
+            if an { r = 0 - 1 } else {
+                if bn { r = 1 } else { r = Str.cmp(a, b) }
+            }
+        }
+        r
+    }
+
+    fn cmpPre(a, b) {
+        let r = 0;
+        if a != b {
+            // ohne pre-release ist die Version groesser
+            if a == "" { r = 1 } else {
+                if b == "" { r = 0 - 1 } else {
+                    let p = Str.split(a, ".");
+                    let q = Str.split(b, ".");
+                    while (r == 0) && (p != null) && (q != null) {
+                        r = cmpIdent(p.head, q.head)
+                        p = p.tail
+                        q = q.tail
+                    }
+                    if r == 0 { r = cmpNum(List.len(p), List.len(q)) }
+                }
+            }
+        }
+        r
+    }
+
+    fn compare(a, b) {
+        let x = parse(a);
+        let y = parse(b);
+        let r = null;
+        if x.ok && y.ok {
+            r = cmpNum(x.major, y.major)
+            if r == 0 { r = cmpNum(x.minor, y.minor) }
+            if r == 0 { r = cmpNum(x.patch, y.patch) }
+            if r == 0 { r = cmpPre(x.pre, y.pre) }
+        }
+        r
+    }
+
+    { parse: parse, compare: compare }
+}
+
+const SemVer = flingSemVerModule();

@@ -1,0 +1,182 @@
+// ===================================================================
+//  flingstd/csv.fling  -  CSV lesen und schreiben (nach RFC 4180)
+// ===================================================================
+//
+//      import("@std_csv")
+//      let r = Csv.parse(text);               // Trennzeichen ,
+//      let r = Csv.parseWith(text, ";");      // oder ; bzw. Str.TAB
+//      let s = Csv.stringify(r.rows, ",");
+//
+//  Csv.each(text, sep, onRow) ruft onRow(zeile) pro Zeile auf, ohne
+//  alle Zeilen zu sammeln (deutlich schneller bei grossen Dateien).
+//
+//  parse liefert:
+//    ok      true/false
+//    rows    Liste von Zeilen, jede Zeile eine Liste von Strings
+//    count   Anzahl Zeilen
+//    error   Fehlertext ("" wenn ok)
+//    errPos  Zeichenposition des Fehlers
+//
+//  Leere Zeilen ergeben eine Zeile mit einem leeren Feld.
+
+import("@std")
+
+fn flingCsvModule() {
+    let result = null;
+
+    // liest text und ruft onRow(zeile) fuer jede fertige Zeile auf
+    fn each(text, sep, onRow) {
+        const quote = Str.chr(34);
+        const CR = "\r";
+
+        // die Zeile wird rueckwaerts gebaut und am Ende gedreht
+        let row = null;
+        let field = "";
+        let count = 0;
+        let pos = 0;
+        // 0 Feldanfang, 1 ohne Quotes, 2 in Quotes, 3 nach dem Ende-Quote
+        let state = 0;
+        let pending = false;
+        let error = "";
+        let errPos = 0;
+
+        fn fail(msg, at) {
+            error = msg
+            errPos = at
+        }
+
+        fn endField() {
+            row = List.cons(field, row)
+            field = ""
+            state = 0
+        }
+
+        fn endRow() {
+            endField()
+            onRow(List.reverse(row))
+            row = null
+            count = count + 1
+            pending = false
+        }
+
+        let open = 0;
+        while (pos < text.length) && (error == "") {
+            let c = text[pos];
+            if state == 2 {
+                if c == quote {
+                    let doubled = false;
+                    if pos + 1 < text.length {
+                        doubled = text[pos + 1] == quote
+                    }
+                    if doubled {
+                        field = field + quote
+                        pos = pos + 1
+                    } else {
+                        state = 3
+                    }
+                } else {
+                    field = field + c
+                }
+            } else {
+                if c == sep {
+                    endField()
+                    pending = true
+                } else { if (c == Str.NL) || (c == CR) {
+                    if c == CR {
+                        if pos + 1 < text.length {
+                            if text[pos + 1] == Str.NL { pos = pos + 1 }
+                        }
+                    }
+                    endRow()
+                } else {
+                    pending = true
+                    if state == 3 {
+                        fail("unexpected character after closing quote", pos)
+                    } else {
+                        if c == quote {
+                            if state == 0 {
+                                state = 2
+                                open = pos
+                            } else {
+                                fail("quote inside unquoted field", pos)
+                            }
+                        } else {
+                            field = field + c
+                            state = 1
+                        }
+                    }
+                } }
+            }
+            pos = pos + 1
+        }
+
+        if error == "" {
+            if state == 2 {
+                fail("unterminated quoted field", open)
+            } else {
+                // letzte Zeile ohne Zeilenumbruch
+                if pending { endRow() }
+            }
+        }
+
+        let res = { ok: error == "", count: count, error: error, errPos: errPos };
+        res
+    }
+
+    // alle Zeilen sammeln
+    fn parseWith(text, sep) {
+        let rows = null;
+        fn collect(line) { rows = List.cons(line, rows) }
+        let r = each(text, sep, collect);
+
+        let res = { ok: false, rows: null, count: 0, error: r.error, errPos: r.errPos };
+        if r.ok {
+            res = { ok: true, rows: List.reverse(rows), count: r.count, error: "", errPos: 0 }
+        }
+        res
+    }
+
+    fn parse(text) { parseWith(text, ",") }
+
+    fn escape(value, sep) {
+        const quote = Str.chr(34);
+        const CR = "\r";
+        let s = str(value);
+        let out = "";
+        let needs = false;
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            if c == quote {
+                out = out + quote + quote
+                needs = true
+            } else {
+                out = out + c
+                if (c == sep) || (c == Str.NL) || (c == CR) { needs = true }
+            }
+            i = i + 1
+        }
+        if needs { quote + out + quote } else { s }
+    }
+
+    // rows: Liste von Listen; Zeilenende ist \n
+    fn stringify(rows, sep) {
+        let out = "";
+        let r = rows;
+        while r != null {
+            let f = r.head;
+            while f != null {
+                out = out + escape(f.head, sep)
+                if f.tail != null { out = out + sep }
+                f = f.tail
+            }
+            out = out + Str.NL
+            r = r.tail
+        }
+        out
+    }
+
+    { parse: parse, parseWith: parseWith, each: each, stringify: stringify }
+}
+
+const Csv = flingCsvModule();

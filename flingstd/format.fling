@@ -1,0 +1,377 @@
+// ===================================================================
+//  flingstd/format.fling  -  Ausgaben fuers Terminal
+// ===================================================================
+//
+//      import("@std_format")
+//      println(Format.table([["Name", "Alter"], ["Ada", 36]]))
+//
+//  table(rows)              erste Zeile ist die Kopfzeile
+//  tableAlign(rows, "lr")   je Spalte l, r oder c
+//  tableAscii(rows)         nur + - |
+//  box(text, title)         Rahmen, title darf "" sein
+//  rule(title, width)       Trennlinie
+//  node(name, kinder)       Knoten fuer tree (kinder: Array oder List)
+//  tree(knoten)
+//  bar(wert, max, width)    [#####-----]  50%
+//  bytes(n)  duration(sekunden)  number(n)
+//  width  strip  padRight  padLeft  center  truncate  wrap
+//
+//  rows, Zeilen und Kinder duerfen Arrays oder Lists sein.
+//  Breite: UTF-8 und ANSI-Farben werden beruecksichtigt; breite
+//  Zeichen (Emoji, CJK) zaehlen als 1.
+
+import("@std")
+import("@std_color")
+
+fn flingFormatModule() {
+    let result = null;
+
+    // Array oder List -> List
+    fn toList(x) {
+        let out = x;
+        if Type.of(x) == "array" {
+            out = null
+            let i = x.length - 1;
+            while i >= 0 {
+                out = List.cons(x[i], out)
+                i = i - 1
+            }
+        }
+        out
+    }
+
+    // UTF-8-Folgebytes sind die zweiten Bytes dieser Zeichen
+    fn isContinuation(c) {
+        const all = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ";
+        let found = false;
+        if Str.ord(c) < 0 {
+            let i = 1;
+            while !found && (i < all.length) {
+                if all[i] == c { found = true }
+                i = i + 2
+            }
+        }
+        found
+    }
+
+    // ohne ANSI-Farbcodes (ESC [ ... m)
+    fn strip(s) {
+        const esc = Ansi.reset[0];
+        let out = "";
+        let skip = false;
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            if skip {
+                if c == "m" { skip = false }
+            } else {
+                if c == esc { skip = true } else { out = out + c }
+            }
+            i = i + 1
+        }
+        out
+    }
+
+    fn width(s) {
+        let plain = strip(str(s));
+        let n = 0;
+        let i = 0;
+        while i < plain.length {
+            if !isContinuation(plain[i]) { n = n + 1 }
+            i = i + 1
+        }
+        n
+    }
+
+    fn padRight(s, w) { str(s) + Str.repeat(" ", w - width(s)) }
+    fn padLeft(s, w) { Str.repeat(" ", w - width(s)) + str(s) }
+    fn center(s, w) {
+        let gap = w - width(s);
+        let left = Math.floor(gap / 2);
+        Str.repeat(" ", left) + str(s) + Str.repeat(" ", gap - left)
+    }
+
+    // kuerzt auf w Zeichen inkl. …; Farben gehen dabei verloren
+    fn truncate(s, w) {
+        let out = str(s);
+        if width(out) > w {
+            let plain = strip(out);
+            out = ""
+            let n = 0;
+            let i = 0;
+            let going = w > 0;
+            while going && (i < plain.length) {
+                let c = plain[i];
+                if !isContinuation(c) {
+                    if n == w - 1 { going = false } else { n = n + 1 }
+                }
+                if going { out = out + c }
+                i = i + 1
+            }
+            if w > 0 { out = out + "…" }
+        }
+        out
+    }
+
+    // bricht an Leerzeichen um; zu lange Woerter bleiben ganz
+    fn wrap(s, w) {
+        let lines = null;
+        let line = "";
+        let word = "";
+
+        fn addWord() {
+            if word != "" {
+                if line == "" {
+                    line = word
+                } else {
+                    let joined = line + " " + word;
+                    if width(joined) <= w {
+                        line = joined
+                    } else {
+                        lines = List.cons(line, lines)
+                        line = word
+                    }
+                }
+                word = ""
+            }
+        }
+
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            if c == " " {
+                addWord()
+            } else {
+                if c == Str.NL {
+                    addWord()
+                    lines = List.cons(line, lines)
+                    line = ""
+                } else {
+                    word = word + c
+                }
+            }
+            i = i + 1
+        }
+        addWord()
+        lines = List.cons(line, lines)
+        List.reverse(lines)
+    }
+
+    fn maximum(a, b) { if a > b { a } else { b } }
+
+    // chars: 0-2 oben, 3-5 Mitte, 6-8 unten, 9 waagrecht, 10 senkrecht
+    fn render(rows, align, chars) {
+        let data = toList(rows);
+        let widths = null;
+        let p = data;
+        while p != null {
+            let cells = toList(p.head);
+            let w = widths;
+            let next = null;
+            while (cells != null) || (w != null) {
+                let have = 0;
+                if w != null {
+                    have = w.head
+                    w = w.tail
+                }
+                if cells != null {
+                    have = maximum(have, width(cells.head))
+                    cells = cells.tail
+                }
+                next = List.cons(have, next)
+            }
+            widths = List.reverse(next)
+            p = p.tail
+        }
+
+        fn line(left, mid, right) {
+            let out = left;
+            let w = widths;
+            while w != null {
+                out = out + Str.repeat(List.get(chars, 9), w.head + 2)
+                if w.tail != null { out = out + mid }
+                w = w.tail
+            }
+            out + right
+        }
+
+        fn row(cells) {
+            const v = List.get(chars, 10);
+            let out = v;
+            let c = toList(cells);
+            let w = widths;
+            let col = 0;
+            while w != null {
+                let cell = "";
+                if c != null {
+                    cell = str(c.head)
+                    c = c.tail
+                }
+                let a = "l";
+                if col < align.length { a = align[col] }
+                let filled = padRight(cell, w.head);
+                if a == "r" { filled = padLeft(cell, w.head) }
+                if a == "c" { filled = center(cell, w.head) }
+                out = out + " " + filled + " " + v
+                w = w.tail
+                col = col + 1
+            }
+            out
+        }
+
+        let out = "";
+        if data != null {
+            out = line(List.get(chars, 0), List.get(chars, 1), List.get(chars, 2)) + Str.NL
+            out = out + row(data.head) + Str.NL
+            if data.tail != null {
+                out = out + line(List.get(chars, 3), List.get(chars, 4), List.get(chars, 5)) + Str.NL
+                let r = data.tail;
+                while r != null {
+                    out = out + row(r.head) + Str.NL
+                    r = r.tail
+                }
+            }
+            out = out + line(List.get(chars, 6), List.get(chars, 7), List.get(chars, 8))
+        }
+        out
+    }
+
+    fn unicode() { List.of(["┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘", "─", "│"]) }
+    fn table(rows) { render(rows, "", unicode()) }
+    fn tableAlign(rows, align) { render(rows, align, unicode()) }
+    fn tableAscii(rows) {
+        render(rows, "", List.of(["+", "+", "+", "+", "+", "+", "+", "+", "+", "-", "|"]))
+    }
+
+    fn box(text, title) {
+        let lines = Str.split(str(text), Str.NL);
+        let inner = 0;
+        if title != "" { inner = width(title) + 2 }
+        let p = lines;
+        while p != null {
+            inner = maximum(inner, width(p.head))
+            p = p.tail
+        }
+        let top = "┌" + Str.repeat("─", inner + 2) + "┐";
+        if title != "" {
+            top = "┌─ " + title + " " + Str.repeat("─", inner - width(title) - 1) + "┐"
+        }
+        let out = top + Str.NL;
+        let q = lines;
+        while q != null {
+            out = out + "│ " + padRight(q.head, inner) + " │" + Str.NL
+            q = q.tail
+        }
+        out + "└" + Str.repeat("─", inner + 2) + "┘"
+    }
+
+    fn rule(title, w) {
+        let out = Str.repeat("─", w);
+        if title != "" {
+            out = "── " + title + " " + Str.repeat("─", w - width(title) - 4)
+        }
+        out
+    }
+
+    fn node(name, children) {
+        let n = { name: name, children: toList(children) };
+        n
+    }
+
+    fn branches(children, pad) {
+        let out = "";
+        let p = children;
+        while p != null {
+            let child = p.head;
+            let mark = "├── ";
+            let next = pad + "│   ";
+            if p.tail == null {
+                mark = "└── "
+                next = pad + "    "
+            }
+            let below = branches(child.children, next);
+            out = out + Str.NL + pad + mark + str(child.name) + below
+            p = p.tail
+        }
+        out
+    }
+
+    fn tree(root) {
+        let below = branches(root.children, "");
+        str(root.name) + below
+    }
+
+    fn bar(value, max, w) {
+        let share = 0;
+        if max > 0 { share = value / max }
+        if share < 0 { share = 0 }
+        if share > 1 { share = 1 }
+        let filled = Math.floor(share * w + 0.5);
+        let percent = Math.floor(share * 100 + 0.5);
+        "[" + Str.repeat("#", filled) + Str.repeat("-", w - filled) + "] " + padLeft(str(percent), 3) + "%"
+    }
+
+    // eine Nachkommastelle
+    fn oneDecimal(x) {
+        let r = Math.floor(x * 10 + 0.5);
+        let frac = r % 10;
+        str(Math.floor(r / 10)) + "." + str(frac)
+    }
+
+    // 1 KB = 1024 B
+    fn bytes(n) {
+        let units = ["B", "KB", "MB", "GB", "TB"];
+        let value = n;
+        let i = 0;
+        while (value >= 1024) && (i < 4) {
+            value = value / 1024
+            i = i + 1
+        }
+        let text = oneDecimal(value);
+        if i == 0 { text = str(value) }
+        text + " " + units[i]
+    }
+
+    fn duration(seconds) {
+        let t = Math.floor(seconds);
+        let d = Math.floor(t / 86400);
+        let h = Math.floor(t / 3600) % 24;
+        let m = Math.floor(t / 60) % 60;
+        let s = t % 60;
+        let out = "";
+        if d > 0 { out = str(d) + "d " }
+        if h > 0 { out = out + str(h) + "h " }
+        if m > 0 { out = out + str(m) + "m " }
+        if (s > 0) || (out == "") { out = out + str(s) + "s " }
+        Str.trim(out)
+    }
+
+    // Tausenderpunkte, nur ganze Zahlen (wird abgerundet)
+    fn number(n) {
+        let value = n;
+        let sign = "";
+        if value < 0 {
+            sign = "-"
+            value = 0 - value
+        }
+        let digits = str(Math.floor(value));
+        let out = "";
+        let i = 0;
+        while i < digits.length {
+            if (i > 0) && ((digits.length - i) % 3 == 0) { out = out + "." }
+            out = out + digits[i]
+            i = i + 1
+        }
+        sign + out
+    }
+
+    {
+        width: width, strip: strip, padRight: padRight, padLeft: padLeft,
+        center: center, truncate: truncate, wrap: wrap,
+        table: table, tableAlign: tableAlign, tableAscii: tableAscii,
+        box: box, rule: rule, node: node, tree: tree, bar: bar,
+        bytes: bytes, duration: duration, number: number
+    }
+}
+
+const Format = flingFormatModule();
