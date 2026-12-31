@@ -459,12 +459,14 @@ void envirment::setupStandardEnvironment(Environment& env)
                     }
 
                     // native dynamic-library module
+#ifdef FLING_FFI
                     else if (path == "@std_dll")
                     {
                         env->loaded.insert(path);
                         load_std_dll(env);
                         return RuntimeVal::Boolean(true);
                     }
+#endif
 
 #ifdef FLING_CURL
                     // native curl module
@@ -493,6 +495,28 @@ void envirment::setupStandardEnvironment(Environment& env)
                         env->loaded.insert(path);
                         parser::Parser parser;
                         ast::Program program = parser.produceAST(flingstdyaml);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // gitignore lib
+                    else if (path == "@std_gitignore")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(flingstdgitignore);
+
+                        evaluate(program, env);
+                        return RuntimeVal::Boolean(true);
+                    }
+
+                    // tsv lib
+                    else if (path == "@std_tsv")
+                    {
+                        env->loaded.insert(path);
+                        parser::Parser parser;
+                        ast::Program program = parser.produceAST(flingstdtsv);
 
                         evaluate(program, env);
                         return RuntimeVal::Boolean(true);

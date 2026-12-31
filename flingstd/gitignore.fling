@@ -1,0 +1,987 @@
+// ===================================================================
+//  flingstd/gitignore.fling  -  .gitignore-Parser & Matcher fuer Fling
+// ===================================================================
+//
+//  Laden (nutzt Str, List, Type aus der std):
+//      import("@std")
+//      import("flingstd/gitignore.fling")
+//
+//  Danach steht das Modul  Gitignore  zur Verfuegung (keine Ausgabe beim Laden).
+//  Orientiert sich an der gitignore(5)-Spezifikation.
+//
+// -------------------------------------------------------------------
+//  Gitignore
+// -------------------------------------------------------------------
+//  Gitignore.parse(text)                 parst einen .gitignore-Text
+//  Gitignore.parseWith(text, opts)       wie parse; opts = { strict: bool }
+//  Gitignore.parseLine(line)             parst eine einzelne Zeile
+//  Gitignore.ignores(rules, path)        true, wenn path ignoriert wird
+//  Gitignore.ignoresWith(rules, path, opts)
+//                                        opts = { isDir: bool, windowsPaths: bool }
+//  Gitignore.matchRule(rule, path)       prueft eine einzelne Regel
+//  Gitignore.matchRuleWith(rule, path, isDir)
+//  Gitignore.matchGlob(pattern, path)    standalone Glob-Matcher (*, **, ?, [...])
+//  Gitignore.filter(rules, paths)        liefert List der NICHT ignorierten Pfade
+//  Gitignore.filterIgnored(rules, paths) liefert List der ignorierten Pfade
+//  Gitignore.toText(value)               kompakte Textdarstellung
+//
+//  parse / parseWith liefern ein Objekt:
+//    ok       true/false
+//    value    List aller Regeln (null bei leerer Datei oder Fehler)
+//    rules    Alias fuer value
+//    count    Anzahl aktiver Regeln
+//    error    Fehlertext ("" wenn ok)
+//    errPos   Zeichenposition des Fehlers (0-basiert)
+//    errLine  Zeile des Fehlers (1-basiert)
+//    errCol   Spalte des Fehlers (1-basiert)
+//
+//  Unterstuetzt:
+//    - Kommentare (#) und Leerzeilen, Escaping (\# \! \  usw.)
+//    - Negierung (!) - letzte passende Regel gewinnt
+//    - Trailing unescaped Spaces werden entfernt
+//    - Nur-Verzeichnis-Regeln (trailing /)
+//    - Verankerung (fuehrendes / oder / in der Mitte)
+//    - Wildcards: *, ?, ** (inkl. **/foo, a/**/b, a/**)
+//    - Zeichenklassen: [abc], [a-z], [!0-9], [^0-9], Escapes in [...]
+//    - Elternverzeichnis-Check in ignores(): ist build/ ignoriert,
+//      ist auch build/out.js ignoriert (auch bei !build/out.js).
+//
+//  Grenzen (bedingt durch Fling):
+//    - Zeichenbereiche [a-z] vergleichen ueber Str.ord (ASCII 32..126).
+//    - Leere Listen sind null.
+//    - strict=false (Standard in parse): defekte Klassen wie "[abc"
+//      werden nicht als Abbruch gewertet, sondern als literaler Text;
+//      mit { strict: true } meldet parse einen Fehler samt Zeile/Spalte.
+
+import("@std")
+
+fn flingGitignoreModule() {
+    let result = null;
+
+    const NL = Str.NL;
+    const CR = "\r";
+
+    // ---------------------------------------------------------------
+    //  kleine Helfer
+    // ---------------------------------------------------------------
+    fn countPrecedingBackslashes(s, pos) {
+        let count = 0;
+        let k = pos - 1;
+        let done = false;
+        while (k >= 0) && !done {
+            if s[k] == "\\" {
+                count += 1
+                k -= 1
+            } else {
+                done = true
+            }
+        }
+        count
+    }
+
+    fn isEscaped(s, pos) {
+        let bs = countPrecedingBackslashes(s, pos);
+        bs % 2 == 1
+    }
+
+    // Entfernt nicht-escapte Leerzeichen am Zeilenende
+    fn stripTrailingSpaces(s) {
+        let end = s.length;
+        let done = false;
+        while (end > 0) && !done {
+            if (s[end - 1] == " ") && !isEscaped(s, end - 1) {
+                end -= 1
+            } else {
+                done = true
+            }
+        }
+        Str.slice(s, 0, end)
+    }
+
+    // Pfad normalisieren: fuehrende ./ und / weg, doppelte // reduzieren,
+    // trailing / als isDir merken. Backslashes werden nur bei windowsPaths=true
+    // in / umgewandelt (sonst bleiben escapte Backslashes in Dateinamen erhalten).
+    fn normalizePath(rawPath, optIsDir, windowsPaths) {
+        let s = rawPath;
+        if windowsPaths == true {
+            let converted = "";
+            let i = 0;
+            while i < rawPath.length {
+                let c = rawPath[i];
+                if c == "\\" { converted += "/" } else { converted += c }
+                i += 1
+            }
+            s = converted
+        }
+
+        let isDir = optIsDir == true;
+        if (s.length > 0) && (s[s.length - 1] == "/") {
+            isDir = true
+        }
+
+        // Fuehrende / und ./ entfernen
+        let start = 0;
+        let stripping = true;
+        while stripping && (start < s.length) {
+            if s[start] == "/" {
+                start += 1
+            } else {
+                let isDotSlash = false;
+                if start + 1 < s.length {
+                    if (s[start] == ".") && (s[start + 1] == "/") {
+                        isDotSlash = true
+                    }
+                }
+                if isDotSlash {
+                    start += 2
+                } else {
+                    stripping = false
+                }
+            }
+        }
+
+        // Trailing / entfernen
+        let end = s.length;
+        while (end > start) && (s[end - 1] == "/") {
+            end -= 1
+        }
+
+        // In Segmente aufteilen (leere Segmente und "." ueberspringen)
+        let segsRev = null;
+        let cur = "";
+        let j = start;
+        while j < end {
+            let ch = s[j];
+            if ch == "/" {
+                if (cur != "") && (cur != ".") {
+                    segsRev = List.cons(cur, segsRev)
+                }
+                cur = ""
+            } else {
+                cur += ch
+            }
+            j += 1
+        }
+        if (cur != "") && (cur != ".") {
+            segsRev = List.cons(cur, segsRev)
+        }
+
+        let segs = List.reverse(segsRev);
+        { segs: segs, isDir: isDir }
+    }
+
+    // Eingabe als Linked List (unterstuetzt Fling-List und Array)
+    fn toList(xs) {
+        if xs == null {
+            null
+        } else {
+            if Type.isArr(xs) {
+                List.of(xs)
+            } else {
+                xs
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    //  Kompilieren eines Segments in Token-Liste
+    // ---------------------------------------------------------------
+    // Token-Typen:
+    //   { kind: "lit", ch }
+    //   { kind: "any" }                      (?)
+    //   { kind: "star" }                     (*)
+    //   { kind: "class", neg, items }        ([...])
+    // Item in class.items:
+    //   { isRange: false, ch }
+    //   { isRange: true, lo, hi }            (ASCII-Codes via Str.ord)
+    fn compileSegment(seg, strict) {
+        let toksRev = null;
+        let lastWasStar = false;
+        let i = 0;
+        let n = seg.length;
+        let err = "";
+        let errCol = 0;
+
+        while (i < n) && (err == "") {
+            let c = seg[i];
+            if c == "\\" {
+                if i + 1 < n {
+                    toksRev = List.cons({ kind: "lit", ch: seg[i + 1] }, toksRev)
+                    lastWasStar = false
+                    i += 2
+                } else {
+                    if strict {
+                        err = "trailing backslash in pattern"
+                        errCol = i
+                    } else {
+                        toksRev = List.cons({ kind: "lit", ch: "\\" }, toksRev)
+                        lastWasStar = false
+                        i += 1
+                    }
+                }
+            } else {
+                if c == "*" {
+                    if !lastWasStar {
+                        toksRev = List.cons({ kind: "star" }, toksRev)
+                        lastWasStar = true
+                    }
+                    i += 1
+                } else {
+                    if c == "?" {
+                        toksRev = List.cons({ kind: "any" }, toksRev)
+                        lastWasStar = false
+                        i += 1
+                    } else {
+                        if c == "[" {
+                            let startIdx = i;
+                            let j = i + 1;
+                            let neg = false;
+                            if j < n {
+                                if (seg[j] == "!") || (seg[j] == "^") {
+                                    neg = true
+                                    j += 1
+                                }
+                            }
+                            let itemsRev = null;
+                            let closed = false;
+                            let firstInClass = true;
+                            while (j < n) && !closed && (err == "") {
+                                let cc = seg[j];
+                                if (cc == "]") && !firstInClass {
+                                    closed = true
+                                    j += 1
+                                } else {
+                                    firstInClass = false
+                                    // Erstes Zeichen (ggf. escaped)
+                                    let ch1 = cc;
+                                    let nextJ = j + 1;
+                                    if (cc == "\\") && (j + 1 < n) {
+                                        ch1 = seg[j + 1]
+                                        nextJ = j + 2
+                                    } else {
+                                        if (cc == "\\") && strict {
+                                            err = "trailing backslash in character class"
+                                            errCol = j
+                                        }
+                                    }
+                                    if err == "" {
+                                        // Bereich ch1-ch2 pruefen
+                                        let isRange = false;
+                                        if nextJ + 1 < n {
+                                            if (seg[nextJ] == "-") && (seg[nextJ + 1] != "]") {
+                                                isRange = true
+                                            }
+                                        }
+                                        if isRange {
+                                            let rj = nextJ + 1;
+                                            let ch2 = seg[rj];
+                                            let afterJ = rj + 1;
+                                            if (ch2 == "\\") && (rj + 1 < n) {
+                                                ch2 = seg[rj + 1]
+                                                afterJ = rj + 2
+                                            } else {
+                                                if (ch2 == "\\") && strict {
+                                                    err = "trailing backslash in character range"
+                                                    errCol = rj
+                                                }
+                                            }
+                                            if err == "" {
+                                                let o1 = Str.ord(ch1);
+                                                let o2 = Str.ord(ch2);
+                                                if (o1 >= 0) && (o2 >= 0) {
+                                                    if (o1 > o2) && strict {
+                                                        err = "invalid character range '" + ch1 + "-" + ch2 + "'"
+                                                        errCol = startIdx
+                                                    } else {
+                                                        itemsRev = List.cons({ isRange: true, lo: o1, hi: o2 }, itemsRev)
+                                                    }
+                                                } else {
+                                                    // Nicht-ASCII: zumindest die Endpunkte pruefen
+                                                    itemsRev = List.cons({ isRange: false, ch: ch1 }, itemsRev)
+                                                    itemsRev = List.cons({ isRange: false, ch: ch2 }, itemsRev)
+                                                }
+                                                j = afterJ
+                                            }
+                                        } else {
+                                            itemsRev = List.cons({ isRange: false, ch: ch1 }, itemsRev)
+                                            j = nextJ
+                                        }
+                                    }
+                                }
+                            }
+                            if err == "" {
+                                if closed {
+                                    toksRev = List.cons({ kind: "class", neg: neg, items: List.reverse(itemsRev) }, toksRev)
+                                    lastWasStar = false
+                                    i = j
+                                } else {
+                                    if strict {
+                                        err = "unclosed character class '['"
+                                        errCol = startIdx
+                                    } else {
+                                        toksRev = List.cons({ kind: "lit", ch: "[" }, toksRev)
+                                        lastWasStar = false
+                                        i += 1
+                                    }
+                                }
+                            }
+                        } else {
+                            toksRev = List.cons({ kind: "lit", ch: c }, toksRev)
+                            lastWasStar = false
+                            i += 1
+                        }
+                    }
+                }
+            }
+        }
+
+        if err != "" {
+            { ok: false, toks: null, error: err, errCol: errCol }
+        } else {
+            { ok: true, toks: List.reverse(toksRev), error: "", errCol: 0 }
+        }
+    }
+
+    // Teilt ein Pattern an nicht-escapten '/' auf
+    fn splitPatternSegments(pat) {
+        let segsRev = null;
+        let cur = "";
+        let offset = 0;
+        let segStart = 0;
+        let i = 0;
+        let n = pat.length;
+        while i < n {
+            let c = pat[i];
+            if c == "\\" {
+                cur += c
+                if i + 1 < n {
+                    cur += pat[i + 1]
+                    i += 2
+                } else {
+                    i += 1
+                }
+            } else {
+                if c == "/" {
+                    if cur != "" {
+                        segsRev = List.cons({ text: cur, offset: segStart }, segsRev)
+                    }
+                    cur = ""
+                    i += 1
+                    segStart = i
+                } else {
+                    cur += c
+                    i += 1
+                }
+            }
+        }
+        if cur != "" {
+            segsRev = List.cons({ text: cur, offset: segStart }, segsRev)
+        }
+        offset = 0
+        List.reverse(segsRev)
+    }
+
+    // Kompiliert ein bereits von ! / trailing / befreites Pattern in Segment-Matcher
+    fn compilePatternSegs(pat, strict) {
+        let rawSegs = splitPatternSegments(pat);
+        let segsRev = null;
+        let prevGlobstar = false;
+        let lastWasGlobstar = false;
+        let err = "";
+        let errCol = 0;
+
+        let p = rawSegs;
+        while (p != null) && (err == "") {
+            let rs = p.head;
+            if rs.text == "**" {
+                if !prevGlobstar {
+                    segsRev = List.cons({ kind: "globstar", toks: null }, segsRev)
+                    prevGlobstar = true
+                }
+                lastWasGlobstar = true
+            } else {
+                let comp = compileSegment(rs.text, strict);
+                if comp.ok {
+                    segsRev = List.cons({ kind: "seg", toks: comp.toks }, segsRev)
+                    prevGlobstar = false
+                    lastWasGlobstar = false
+                } else {
+                    err = comp.error
+                    errCol = rs.offset + comp.errCol
+                }
+            }
+            p = p.tail
+        }
+
+        if err != "" {
+            { ok: false, segs: null, error: err, errCol: errCol }
+        } else {
+            let segs = List.reverse(segsRev);
+            // Trailing "**" (z.B. "build/**") trifft nur INHALTE, nicht "build" selbst:
+            // ersetze trailing "globstar" durch [anySeg, globstar].
+            if lastWasGlobstar {
+                let rebuiltRev = null;
+                let q = segs;
+                while q != null {
+                    if q.tail == null {
+                        rebuiltRev = List.cons({ kind: "globstar", toks: null }, List.cons({ kind: "anyseg", toks: null }, rebuiltRev))
+                    } else {
+                        rebuiltRev = List.cons(q.head, rebuiltRev)
+                    }
+                    q = q.tail
+                }
+                segs = List.reverse(rebuiltRev)
+            }
+            { ok: true, segs: segs, error: "", errCol: 0 }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    //  Zeilenparser
+    // ---------------------------------------------------------------
+    fn parseLineInternal(rawLine, lineNum, lineStartPos, strict) {
+        let line = stripTrailingSpaces(rawLine);
+
+        // Leere Zeile
+        if line == "" {
+            { ok: true, rule: null, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+        } else {
+            // Kommentarzeile (# unescaped)
+            if line[0] == "#" {
+                { ok: true, rule: null, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+            } else {
+                let colOffset = 0;
+                let pat = line;
+                let negated = false;
+                if pat[0] == "!" {
+                    negated = true
+                    pat = Str.slice(pat, 1, pat.length)
+                    colOffset += 1
+                }
+
+                if pat == "" {
+                    { ok: true, rule: null, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+                } else {
+                    // Trailing unescaped "/" -> dirOnly
+                    let dirOnly = false;
+                    let end = pat.length;
+                    while (end > 0) && (pat[end - 1] == "/") && !isEscaped(pat, end - 1) {
+                        dirOnly = true
+                        end -= 1
+                    }
+                    pat = Str.slice(pat, 0, end)
+
+                    if pat == "" {
+                        // Zeile war nur "/" oder "!/" -> keine aktive Regel
+                        { ok: true, rule: null, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+                    } else {
+                        // Pruefen auf Verankerung (fuehrendes / oder / in der Mitte)
+                        let anchored = false;
+                        if (pat[0] == "/") {
+                            anchored = true
+                            pat = Str.slice(pat, 1, pat.length)
+                            colOffset += 1
+                        } else {
+                            // Unescaped "/" irgendwo im restlichen Pattern?
+                            let k = 0;
+                            while (k < pat.length) && !anchored {
+                                if pat[k] == "\\" {
+                                    k += 2
+                                } else {
+                                    if pat[k] == "/" {
+                                        anchored = true
+                                    }
+                                    k += 1
+                                }
+                            }
+                        }
+
+                        // Fuehrende weitere "/" abstreifen
+                        while (pat.length > 0) && (pat[0] == "/") {
+                            pat = Str.slice(pat, 1, pat.length)
+                            colOffset += 1
+                        }
+
+                        if pat == "" {
+                            { ok: true, rule: null, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+                        } else {
+                            let comp = compilePatternSegs(pat, strict);
+                            if !comp.ok {
+                                let errCol1 = colOffset + comp.errCol + 1;
+                                {
+                                    ok: false,
+                                    rule: null,
+                                    error: comp.error,
+                                    errPos: lineStartPos + colOffset + comp.errCol,
+                                    errLine: lineNum,
+                                    errCol: errCol1,
+                                }
+                            } else {
+                                let rule = {
+                                    raw: rawLine,
+                                    pattern: pat,
+                                    negated: negated,
+                                    dirOnly: dirOnly,
+                                    anchored: anchored,
+                                    line: lineNum,
+                                    segs: comp.segs,
+                                };
+                                { ok: true, rule: rule, error: "", errPos: 0, errLine: lineNum, errCol: 1 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn parseLine(line) {
+        parseLineInternal(line, 1, 0, true)
+    }
+
+    // ---------------------------------------------------------------
+    //  Iterativer Glob-Matcher (kein Rekursions-Risiko)
+    // ---------------------------------------------------------------
+    fn matchClass(tok, ch) {
+        let chOrd = Str.ord(ch);
+        let hit = false;
+        let p = tok.items;
+        while (p != null) && !hit {
+            let item = p.head;
+            if item.isRange {
+                if (chOrd >= 0) && (chOrd >= item.lo) && (chOrd <= item.hi) {
+                    hit = true
+                }
+            } else {
+                if ch == item.ch {
+                    hit = true
+                }
+            }
+            p = p.tail
+        }
+        if tok.neg { !hit } else { hit }
+    }
+
+    fn matchOneTok(tok, ch) {
+        if tok.kind == "lit" {
+            ch == tok.ch
+        } else {
+            if tok.kind == "any" {
+                true
+            } else {
+                if tok.kind == "class" {
+                    matchClass(tok, ch)
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    fn matchSingleSeg(toks, text) {
+        let p = toks;
+        let i = 0;
+        let n = text.length;
+        let hasStar = false;
+        let starP = null;
+        let starI = 0;
+        let failed = false;
+
+        while (i < n) && !failed {
+            let matched = false;
+            if p != null {
+                let tok = p.head;
+                if tok.kind == "star" {
+                    hasStar = true
+                    starP = p.tail
+                    starI = i
+                    p = p.tail
+                    matched = true
+                } else {
+                    if matchOneTok(tok, text[i]) {
+                        p = p.tail
+                        i += 1
+                        matched = true
+                    }
+                }
+            }
+            if !matched {
+                if hasStar {
+                    starI += 1
+                    i = starI
+                    p = starP
+                } else {
+                    failed = true
+                }
+            }
+        }
+
+        while !failed && (p != null) {
+            let tok = p.head;
+            if tok.kind == "star" {
+                p = p.tail
+            } else {
+                failed = true
+            }
+        }
+
+        !failed && (p == null)
+    }
+
+    fn matchSegments(patSegs, pathSegs) {
+        let pp = patSegs;
+        let sp = pathSegs;
+        let hasStar = false;
+        let starPP = null;
+        let starSP = null;
+        let failed = false;
+
+        while (sp != null) && !failed {
+            let matched = false;
+            if pp != null {
+                let ps = pp.head;
+                if ps.kind == "globstar" {
+                    hasStar = true
+                    starPP = pp.tail
+                    starSP = sp
+                    pp = pp.tail
+                    matched = true
+                } else {
+                    if ps.kind == "anyseg" {
+                        pp = pp.tail
+                        sp = sp.tail
+                        matched = true
+                    } else {
+                        if matchSingleSeg(ps.toks, sp.head) {
+                            pp = pp.tail
+                            sp = sp.tail
+                            matched = true
+                        }
+                    }
+                }
+            }
+            if !matched {
+                if hasStar && (starSP != null) {
+                    starSP = starSP.tail
+                    sp = starSP
+                    pp = starPP
+                } else {
+                    failed = true
+                }
+            }
+        }
+
+        while !failed && (pp != null) {
+            let ps = pp.head;
+            if ps.kind == "globstar" {
+                pp = pp.tail
+            } else {
+                failed = true
+            }
+        }
+
+        !failed && (pp == null)
+    }
+
+    fn matchRuleNormalized(rule, segs, isDir) {
+        if segs == null {
+            false
+        } else {
+            if rule.dirOnly && !isDir {
+                false
+            } else {
+                if rule.anchored {
+                    matchSegments(rule.segs, segs)
+                } else {
+                    // Nicht verankerte Regel (z.B. "*.log"): trifft den Dateinamen
+                    let base = List.last(segs);
+                    let firstSeg = rule.segs.head;
+                    matchSingleSeg(firstSeg.toks, base)
+                }
+            }
+        }
+    }
+
+    fn matchRuleWith(rule, path, isDir) {
+        let norm = normalizePath(path, isDir, false);
+        matchRuleNormalized(rule, norm.segs, norm.isDir)
+    }
+
+    fn matchRule(rule, path) {
+        matchRuleWith(rule, path, false)
+    }
+
+    // ---------------------------------------------------------------
+    //  Regel-Auswertung (inkl. Elternverzeichnis-Pruefung)
+    // ---------------------------------------------------------------
+    fn unwrapRules(rulesOrParsed) {
+        if rulesOrParsed == null {
+            null
+        } else {
+            if Type.isList(rulesOrParsed) {
+                rulesOrParsed
+            } else {
+                if rulesOrParsed.rules != null {
+                    rulesOrParsed.rules
+                } else {
+                    rulesOrParsed.value
+                }
+            }
+        }
+    }
+
+    fn evalRulesOnSegs(rules, segs, isDir) {
+        let ignored = false;
+        let p = rules;
+        while p != null {
+            let rule = p.head;
+            if matchRuleNormalized(rule, segs, isDir) {
+                ignored = !rule.negated
+            }
+            p = p.tail
+        }
+        ignored
+    }
+
+    fn ignoresWith(rulesOrParsed, path, opts) {
+        let rules = unwrapRules(rulesOrParsed);
+        if rules == null {
+            false
+        } else {
+            let optIsDir = false;
+            let optWin = false;
+            if opts != null {
+                if opts.isDir == true { optIsDir = true }
+                if opts.windowsPaths == true { optWin = true }
+            }
+            let norm = normalizePath(path, optIsDir, optWin);
+            let segs = norm.segs;
+            if segs == null {
+                false
+            } else {
+                // 1) Elternverzeichnisse pruefen (wie Git: ist ein Parent ignoriert,
+                //    sind alle Dateien darunter ignoriert).
+                let ignored = false;
+                let prefixRev = null;
+                let sp = segs;
+                while (sp.tail != null) && !ignored {
+                    prefixRev = List.cons(sp.head, prefixRev)
+                    let prefix = List.reverse(prefixRev);
+                    if evalRulesOnSegs(rules, prefix, true) {
+                        ignored = true
+                    }
+                    sp = sp.tail
+                }
+
+                // 2) Vollstaendigen Pfad pruefen
+                if !ignored {
+                    ignored = evalRulesOnSegs(rules, segs, norm.isDir)
+                }
+                ignored
+            }
+        }
+    }
+
+    fn ignores(rulesOrParsed, path) {
+        ignoresWith(rulesOrParsed, path, null)
+    }
+
+    fn matchGlob(pattern, path) {
+        let norm = normalizePath(path, false, false);
+        let p = stripTrailingSpaces(pattern);
+        if (p.length > 0) && (p[0] == "/") {
+            p = Str.slice(p, 1, p.length)
+        }
+        let end = p.length;
+        let dirOnly = false;
+        while (end > 0) && (p[end - 1] == "/") && !isEscaped(p, end - 1) {
+            dirOnly = true
+            end -= 1
+        }
+        p = Str.slice(p, 0, end)
+        if dirOnly && !norm.isDir {
+            false
+        } else {
+            let comp = compilePatternSegs(p, false);
+            if !comp.ok {
+                false
+            } else {
+                matchSegments(comp.segs, norm.segs)
+            }
+        }
+    }
+
+    fn filter(rulesOrParsed, paths) {
+        let list = toList(paths);
+        fn keep(p) { !ignores(rulesOrParsed, p) }
+        List.filter(list, keep)
+    }
+
+    fn filterIgnored(rulesOrParsed, paths) {
+        let list = toList(paths);
+        fn drop(p) { ignores(rulesOrParsed, p) }
+        List.filter(list, drop)
+    }
+
+    // ---------------------------------------------------------------
+    //  Hauptparser
+    // ---------------------------------------------------------------
+    fn parseWith(text, opts) {
+        let strict = false;
+        if opts != null {
+            if opts.strict == true { strict = true }
+        }
+
+        let rulesRev = null;
+        let count = 0;
+        let failed = false;
+        let errMsg = "";
+        let errPos = 0;
+        let errLine = 1;
+        let errCol = 1;
+
+        let n = text.length;
+        let i = 0;
+        let lineNum = 1;
+
+        while (i <= n) && !failed {
+            let lineStart = i;
+            let lineEnd = i;
+            let atEol = false;
+            while (lineEnd < n) && !atEol {
+                let c = text[lineEnd];
+                if (c == NL) || (c == CR) {
+                    atEol = true
+                } else {
+                    lineEnd += 1
+                }
+            }
+
+            let rawLine = Str.slice(text, lineStart, lineEnd);
+            // Abschliessende leere Iteration bei trailing newline ueberspringen
+            let skipFinal = (lineStart == n) && (n > 0);
+            if !skipFinal {
+                let r = parseLineInternal(rawLine, lineNum, lineStart, strict);
+                if !r.ok {
+                    failed = true
+                    errMsg = r.error
+                    errPos = r.errPos
+                    errLine = r.errLine
+                    errCol = r.errCol
+                } else {
+                    if r.rule != null {
+                        rulesRev = List.cons(r.rule, rulesRev)
+                        count += 1
+                    }
+                }
+            }
+
+            if lineEnd >= n {
+                i = n + 1
+            } else {
+                if text[lineEnd] == CR {
+                    if lineEnd + 1 < n {
+                        if text[lineEnd + 1] == NL {
+                            i = lineEnd + 2
+                        } else {
+                            i = lineEnd + 1
+                        }
+                    } else {
+                        i = lineEnd + 1
+                    }
+                } else {
+                    i = lineEnd + 1
+                }
+            }
+            lineNum += 1
+        }
+
+        if failed {
+            {
+                ok: false,
+                value: null,
+                rules: null,
+                count: 0,
+                error: errMsg,
+                errPos: errPos,
+                errLine: errLine,
+                errCol: errCol,
+            }
+        } else {
+            let rules = List.reverse(rulesRev);
+            {
+                ok: true,
+                value: rules,
+                rules: rules,
+                count: count,
+                error: "",
+                errPos: 0,
+                errLine: 1,
+                errCol: 1,
+            }
+        }
+    }
+
+    fn parse(text) {
+        parseWith(text, null)
+    }
+
+    // ---------------------------------------------------------------
+    //  Kompakte Textdarstellung (wie Toml.toText / Yaml.toText)
+    // ---------------------------------------------------------------
+    fn toText(v) {
+        if v == null {
+            "null"
+        } else {
+            if Type.isBool(v) {
+                if v { "true" } else { "false" }
+            } else {
+                if Type.isNum(v) {
+                    Str.num(v)
+                } else {
+                    if Type.isStr(v) {
+                        "'" + v + "'"
+                    } else {
+                        if Type.isList(v) {
+                            let out = "[";
+                            let p = v;
+                            while p != null {
+                                out += toText(p.head)
+                                if p.tail != null { out += "," }
+                                p = p.tail
+                            }
+                            out + "]"
+                        } else {
+                            if v.pattern != null {
+                                let prefix = "";
+                                if v.negated { prefix = "!" }
+                                let suffix = "";
+                                if v.dirOnly { suffix = "/" }
+                                let lead = "";
+                                if v.anchored && !Str.contains(v.pattern, "/") { lead = "/" }
+                                "'" + prefix + lead + v.pattern + suffix + "'"
+                            } else {
+                                str(v)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    {
+        parse: parse,
+        parseWith: parseWith,
+        parseLine: parseLine,
+        ignores: ignores,
+        ignoresWith: ignoresWith,
+        matchRule: matchRule,
+        matchRuleWith: matchRuleWith,
+        matchGlob: matchGlob,
+        filter: filter,
+        filterIgnored: filterIgnored,
+        toText: toText,
+    }
+}
+const Gitignore = flingGitignoreModule();

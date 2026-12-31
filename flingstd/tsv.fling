@@ -1,0 +1,970 @@
+// ===================================================================
+//  flingstd/tsv.fling  -  TSV-Parser & Serializer fuer Fling
+// ===================================================================
+//
+//  Laden (nutzt Str, List, Dict, Type aus der std):
+//      import("@std")
+//      import("flingstd/tsv.fling")
+//
+//  Danach steht das Modul  Tsv  zur Verfuegung (keine Ausgabe beim Laden).
+//
+// -------------------------------------------------------------------
+//  Tsv
+// -------------------------------------------------------------------
+//  Tsv.parse(text)                  parst TSV als List von Listen (Strings)
+//  Tsv.parseRecords(text)           erste Zeile als Header -> List von Dicts
+//  Tsv.parseWith(text, opts)        parst mit Optionen (siehe unten)
+//  Tsv.get(rows, rowIdx, col)       Zelle holen (col = Index oder Spaltenname)
+//  Tsv.getOr(rows, rowIdx, col, fb) wie get, aber mit Ersatzwert
+//  Tsv.column(rows, col)            ganze Spalte als List extrahieren
+//  Tsv.stringify(rows)              serialisiert Listen/Dicts nach TSV
+//  Tsv.stringifyWith(rows, opts)    serialisiert mit Optionen
+//  Tsv.toText(value)                kompakte Textdarstellung
+//
+//  Optionen fuer parseWith(text, opts):
+//    delimiter    Trennzeichen (1 Zeichen, Standard: Str.TAB)
+//    header       true/false (Standard: false)
+//    headers      eigene Spaltennamen als List oder Array (setzt header=true)
+//    quoted       RFC-4180 "..."-Quotes mit ""-Escape & Multiline (Standard: false)
+//    escapes      \t \n \r \\ in Feldern dekodieren (Standard: false)
+//    skipEmpty    leere Zeilen ueberspringen (Standard: true)
+//    comment      Kommentar-Praefix, z.B. "#" (Standard: "" = aus)
+//    trim         fuehrende/abschliessende Leerzeichen entfernen (Standard: false)
+//    strict       Fehler bei abweichender Spaltenzahl (Standard: false)
+//    inferTypes   Zahlen, true/false, null automatisch umwandeln (Standard: false)
+//
+//  parse / parseRecords / parseWith liefern ein Objekt:
+//    ok        true/false
+//    value     List aller Zeilen (Alias fuer rows; null bei Fehler/leer)
+//    rows      List von Listen oder Dicts
+//    headers   List der Header-Namen (oder null ohne Header)
+//    rowCount  Anzahl Datenzeilen
+//    colCount  Spaltenzahl (aus Header oder erster Zeile, 0 wenn leer)
+//    error     Fehlertext ("" wenn ok)
+//    errPos    Zeichenposition des Fehlers (0-basiert)
+//    errLine   Zeile des Fehlers (1-basiert)
+//    errCol    Spalte des Fehlers (1-basiert)
+//    lossy     Anzahl Ganzzahlen > 2^24 bei inferTypes (Fling nutzt float32!)
+//
+//  Optionen fuer stringifyWith(rows, opts):
+//    delimiter    Trennzeichen (Standard: Str.TAB)
+//    headers      Spaltenreihenfolge / Header-Zeile (List oder Array)
+//    quoted       Felder mit delimiter/Quote/Newline quoten (Standard: false)
+//    escapes      \t \n \r \\ beim Schreiben escapen (Standard: false)
+//    newline      Zeilenende (Standard: Str.NL)
+
+import("@std")
+
+fn flingTsvModule() {
+    let result = null;
+
+    const TAB = Str.TAB;
+    const NL = Str.NL;
+    const CR = "\r";
+    const DIGITS = "0123456789";
+
+    // Maximal exakt in float32 darstellbare Ganzzahl (2^24)
+    const MAX_EXACT_INT = 16777216;
+
+    // ---------------------------------------------------------------
+    //  kleine Helfer
+    // ---------------------------------------------------------------
+    fn idx(s, c) {
+        let i = 0;
+        let p = 0 - 1;
+        while (i < s.length) && (p < 0) {
+            if s[i] == c { p = i }
+            i += 1
+        }
+        p
+    }
+
+    fn isDigit(c) { idx(DIGITS, c) >= 0 }
+
+    fn pow10(n) {
+        let p = 1;
+        let k = 0;
+        while k < n {
+            p = p * 10
+            k += 1
+        }
+        p
+    }
+
+    fn toList(xs) {
+        if xs == null {
+            null
+        } else {
+            if Type.isArr(xs) {
+                List.of(xs)
+            } else {
+                xs
+            }
+        }
+    }
+
+    // Fuehrende/abschliessende Spaces (kein Tab!) entfernen
+    fn trimSpaces(s) {
+        let a = 0;
+        let b = s.length;
+        while (a < b) && (s[a] == " ") { a += 1 }
+        while (b > a) && (s[b - 1] == " ") { b -= 1 }
+        Str.slice(s, a, b)
+    }
+
+    // Backslash-Escapes (\t \n \r \\) in einem TSV-Feld dekodieren
+    fn decodeEscapes(s) {
+        let out = "";
+        let i = 0;
+        let n = s.length;
+        while i < n {
+            let c = s[i];
+            if (c == "\\") && (i + 1 < n) {
+                let nxt = s[i + 1];
+                if nxt == "t" {
+                    out += TAB
+                    i += 2
+                } else {
+                    if nxt == "n" {
+                        out += NL
+                        i += 2
+                    } else {
+                        if nxt == "r" {
+                            out += CR
+                            i += 2
+                        } else {
+                            if nxt == "\\" {
+                                out += "\\"
+                                i += 2
+                            } else {
+                                out += c
+                                out += nxt
+                                i += 2
+                            }
+                        }
+                    }
+                }
+            } else {
+                out += c
+                i += 1
+            }
+        }
+        out
+    }
+
+    fn encodeEscapes(s) {
+        let out = "";
+        let i = 0;
+        let n = s.length;
+        while i < n {
+            let c = s[i];
+            if c == "\\" {
+                out += "\\\\"
+            } else {
+                if c == TAB {
+                    out += "\\t"
+                } else {
+                    if c == NL {
+                        out += "\\n"
+                    } else {
+                        if c == CR {
+                            out += "\\r"
+                        } else {
+                            out += c
+                        }
+                    }
+                }
+            }
+            i += 1
+        }
+        out
+    }
+
+    // Exakte Pruefung gegen 16777216 (2^24) anhand der Ziffernzeichenkette,
+    // weil Fling float32 nutzt (16777217 wird bereits zu 16777216 gerundet!).
+    fn isIntStrLossy(digits) {
+        let i = 0;
+        while (i < digits.length) && (digits[i] == "0") { i += 1 }
+        let sig = Str.slice(digits, i, digits.length);
+        if sig.length > 8 {
+            true
+        } else {
+            if sig.length < 8 {
+                false
+            } else {
+                let lim = "16777216";
+                let k = 0;
+                let decided = false;
+                let over = false;
+                while (k < 8) && !decided {
+                    let da = idx(DIGITS, sig[k]);
+                    let db = idx(DIGITS, lim[k]);
+                    if da > db {
+                        over = true
+                        decided = true
+                    } else {
+                        if da < db {
+                            decided = true
+                        }
+                    }
+                    k += 1
+                }
+                over
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    //  Optionale Typ-Erkennung (bool, null, Zahl mit lossy-Zaehler)
+    // ---------------------------------------------------------------
+    fn parseNumberValue(s) {
+        let n = s.length;
+        if n == 0 {
+            { ok: false, val: s, lossy: false }
+        } else {
+            let i = 0;
+            let neg = false;
+            if s[i] == "-" {
+                neg = true
+                i += 1
+            } else {
+                if s[i] == "+" {
+                    i += 1
+                }
+            }
+
+            let intStart = i;
+            let intVal = 0;
+            let intDigits = 0;
+            while (i < n) && isDigit(s[i]) {
+                intVal = intVal * 10 + idx(DIGITS, s[i])
+                intDigits += 1
+                i += 1
+            }
+            let intSlice = Str.slice(s, intStart, i);
+
+            let hasFrac = false;
+            let fracVal = 0;
+            let fracDigits = 0;
+            if i < n {
+                if s[i] == "." {
+                    hasFrac = true
+                    i += 1
+                    while (i < n) && isDigit(s[i]) {
+                        fracVal = fracVal * 10 + idx(DIGITS, s[i])
+                        fracDigits += 1
+                        i += 1
+                    }
+                }
+            }
+
+            let okDigits = (intDigits > 0) || (fracDigits > 0);
+            if !okDigits {
+                { ok: false, val: s, lossy: false }
+            } else {
+                let expSign = 1;
+                let expVal = 0;
+                let hasExp = false;
+                let badExp = false;
+                if i < n {
+                    if (s[i] == "e") || (s[i] == "E") {
+                        hasExp = true
+                        i += 1
+                        if i < n {
+                            if s[i] == "-" {
+                                expSign = 0 - 1
+                                i += 1
+                            } else {
+                                if s[i] == "+" { i += 1 }
+                            }
+                        }
+                        let expDigits = 0;
+                        while (i < n) && isDigit(s[i]) {
+                            expVal = expVal * 10 + idx(DIGITS, s[i])
+                            expDigits += 1
+                            i += 1
+                        }
+                        if expDigits == 0 { badExp = true }
+                    }
+                }
+
+                if badExp || (i != n) {
+                    { ok: false, val: s, lossy: false }
+                } else {
+                    // Fuehrende Null wie "007" (ZIP-Codes, IDs) nicht als Zahl umwandeln
+                    let leadingZero = (intDigits > 1) && (s[intStart] == "0") && !hasFrac && !hasExp;
+                    if leadingZero {
+                        { ok: false, val: s, lossy: false }
+                    } else {
+                        let num = intVal;
+                        if fracDigits > 0 {
+                            num = num + fracVal / pow10(fracDigits)
+                        }
+                        if hasExp {
+                            if expSign > 0 {
+                                num = num * pow10(expVal)
+                            } else {
+                                num = num / pow10(expVal)
+                            }
+                        }
+                        if neg { num = 0 - num }
+                        let isLossy = false;
+                        if !hasFrac && !hasExp {
+                            isLossy = isIntStrLossy(intSlice)
+                        }
+                        { ok: true, val: num, lossy: isLossy }
+                    }
+                }
+            }
+        }
+    }
+
+    fn coerceCell(s) {
+        if s == "true" {
+            { val: true, lossy: false }
+        } else {
+            if s == "false" {
+                { val: false, lossy: false }
+            } else {
+                if s == "null" {
+                    { val: null, lossy: false }
+                } else {
+                    let nr = parseNumberValue(s);
+                    if nr.ok {
+                        { val: nr.val, lossy: nr.lossy }
+                    } else {
+                        { val: s, lossy: false }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    //  Zeile in Dict umwandeln anhand der Header-Liste
+    // ---------------------------------------------------------------
+    fn rowToDict(headers, cells) {
+        let d = Dict.new();
+        let hp = headers;
+        let cp = cells;
+        while hp != null {
+            let val = null;
+            if cp != null {
+                val = cp.head
+                cp = cp.tail
+            }
+            d = Dict.set(d, str(hp.head), val)
+            hp = hp.tail
+        }
+        d
+    }
+
+    // ---------------------------------------------------------------
+    //  Hauptparser
+    // ---------------------------------------------------------------
+    fn parseWith(text, opts) {
+        let delimiter = TAB;
+        let useHeader = false;
+        let customHeaders = null;
+        let quoted = false;
+        let escapes = false;
+        let skipEmpty = true;
+        let commentPrefix = "";
+        let trim = false;
+        let strict = false;
+        let inferTypes = false;
+
+        if opts != null {
+            if opts.delimiter != null { delimiter = opts.delimiter }
+            if opts.header == true { useHeader = true }
+            if opts.headers != null {
+                customHeaders = toList(opts.headers)
+                useHeader = true
+            }
+            if opts.quoted == true { quoted = true }
+            if opts.escapes == true { escapes = true }
+            if opts.skipEmpty == false { skipEmpty = false }
+            if opts.comment != null { commentPrefix = opts.comment }
+            if opts.trim == true { trim = true }
+            if opts.strict == true { strict = true }
+            if opts.inferTypes == true { inferTypes = true }
+        }
+
+        if delimiter.length != 1 {
+            {
+                ok: false,
+                value: null,
+                rows: null,
+                headers: null,
+                rowCount: 0,
+                colCount: 0,
+                error: "delimiter must be a single character",
+                errPos: 0,
+                errLine: 1,
+                errCol: 1,
+                lossy: 0,
+            }
+        } else {
+            let n = text.length;
+            let pos = 0;
+            let line = 1;
+            let col = 1;
+
+            let failed = false;
+            let errMsg = "";
+            let errPos = 0;
+            let errLine = 1;
+            let errCol = 1;
+            let lossy = 0;
+
+            let headers = customHeaders;
+            let headerSet = customHeaders != null;
+            let expectedCols = 0;
+            let hasExpectedCols = false;
+            if customHeaders != null {
+                expectedCols = List.len(customHeaders)
+                hasExpectedCols = true
+            }
+
+            let rowsRev = null;
+            let rowCount = 0;
+
+            while (pos < n) && !failed {
+                let rowStartPos = pos;
+                let rowStartLine = line;
+                let rowStartCol = col;
+
+                // Pruefen auf Kommentarzeile (nur am Zeilenanfang)
+                let isComment = false;
+                if commentPrefix != "" {
+                    let prefixOk = pos + commentPrefix.length <= n;
+                    let k = 0;
+                    while prefixOk && (k < commentPrefix.length) {
+                        if text[pos + k] != commentPrefix[k] { prefixOk = false }
+                        k += 1
+                    }
+                    isComment = prefixOk
+                }
+
+                if isComment {
+                    // Bis Zeilenende ueberspringen
+                    let atEol = false;
+                    while (pos < n) && !atEol {
+                        let c = text[pos];
+                        if (c == NL) || (c == CR) {
+                            atEol = true
+                        } else {
+                            pos += 1
+                            col += 1
+                        }
+                    }
+                    if pos < n {
+                        if text[pos] == CR {
+                            pos += 1
+                            if pos < n {
+                                if text[pos] == NL { pos += 1 }
+                            }
+                        } else {
+                            pos += 1
+                        }
+                        line += 1
+                        col = 1
+                    }
+                } else {
+                    // Eine Zeile lesen
+                    let cellsRev = null;
+                    let cellCount = 0;
+                    let rowDone = false;
+                    let rowRawEmpty = true;
+
+                    while !rowDone && !failed {
+                        let field = "";
+                        let wasQuoted = false;
+
+                        if quoted && (pos < n) {
+                            if text[pos] == "\"" {
+                                wasQuoted = true
+                                rowRawEmpty = false
+                                let qStartPos = pos;
+                                let qStartLine = line;
+                                let qStartCol = col;
+                                pos += 1
+                                col += 1
+                                let closed = false;
+
+                                while (pos < n) && !closed {
+                                    let qc = text[pos];
+                                    if qc == "\"" {
+                                        let isDouble = false;
+                                        if pos + 1 < n {
+                                            if text[pos + 1] == "\"" { isDouble = true }
+                                        }
+                                        if isDouble {
+                                            field += "\""
+                                            pos += 2
+                                            col += 2
+                                        } else {
+                                            closed = true
+                                            pos += 1
+                                            col += 1
+                                        }
+                                    } else {
+                                        field += qc
+                                        if qc == NL {
+                                            pos += 1
+                                            line += 1
+                                            col = 1
+                                        } else {
+                                            if qc == CR {
+                                                if pos + 1 < n {
+                                                    if text[pos + 1] == NL {
+                                                        field += NL
+                                                        pos += 2
+                                                    } else {
+                                                        pos += 1
+                                                    }
+                                                } else {
+                                                    pos += 1
+                                                }
+                                                line += 1
+                                                col = 1
+                                            } else {
+                                                pos += 1
+                                                col += 1
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if !closed {
+                                    failed = true
+                                    errMsg = "unterminated quoted field"
+                                    errPos = qStartPos
+                                    errLine = qStartLine
+                                    errCol = qStartCol
+                                } else {
+                                    // Nach dem schliessenden Quote muss Trennzeichen, Zeilenende oder EOF folgen
+                                    if pos < n {
+                                        let after = text[pos];
+                                        if (after != delimiter) && (after != NL) && (after != CR) {
+                                            failed = true
+                                            errMsg = "unexpected character after closing quote"
+                                            errPos = pos
+                                            errLine = line
+                                            errCol = col
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !failed && !wasQuoted {
+                            let fDone = false;
+                            while (pos < n) && !fDone {
+                                let fc = text[pos];
+                                if (fc == delimiter) || (fc == NL) || (fc == CR) {
+                                    fDone = true
+                                } else {
+                                    rowRawEmpty = false
+                                    field += fc
+                                    pos += 1
+                                    col += 1
+                                }
+                            }
+                        }
+
+                        if !failed {
+                            if escapes { field = decodeEscapes(field) }
+                            if trim { field = trimSpaces(field) }
+
+                            cellsRev = List.cons(field, cellsRev)
+                            cellCount += 1
+
+                            // Trennzeichen oder Zeilenende konsumieren
+                            if pos >= n {
+                                rowDone = true
+                            } else {
+                                let sep = text[pos];
+                                if sep == delimiter {
+                                    rowRawEmpty = false
+                                    pos += 1
+                                    col += 1
+                                } else {
+                                    if sep == CR {
+                                        pos += 1
+                                        if pos < n {
+                                            if text[pos] == NL { pos += 1 }
+                                        }
+                                        line += 1
+                                        col = 1
+                                        rowDone = true
+                                    } else {
+                                        // sep == NL
+                                        pos += 1
+                                        line += 1
+                                        col = 1
+                                        rowDone = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !failed {
+                        let isEmptyRow = rowRawEmpty && (cellCount == 1);
+                        if isEmptyRow && skipEmpty {
+                            // Leere Zeile ueberspringen
+                        } else {
+                            let rawCells = List.reverse(cellsRev);
+                            if useHeader && !headerSet {
+                                headers = rawCells
+                                headerSet = true
+                                expectedCols = cellCount
+                                hasExpectedCols = true
+                            } else {
+                                if !hasExpectedCols {
+                                    expectedCols = cellCount
+                                    hasExpectedCols = true
+                                } else {
+                                    if strict && (cellCount != expectedCols) {
+                                        failed = true
+                                        errMsg = "expected " + Str.num(expectedCols) + " columns, got " + Str.num(cellCount)
+                                        errPos = rowStartPos
+                                        errLine = rowStartLine
+                                        errCol = rowStartCol
+                                    }
+                                }
+
+                                if !failed {
+                                    let finalCells = rawCells;
+                                    if inferTypes {
+                                        let typedRev = null;
+                                        let cp = rawCells;
+                                        while cp != null {
+                                            let cr = coerceCell(cp.head);
+                                            if cr.lossy { lossy += 1 }
+                                            typedRev = List.cons(cr.val, typedRev)
+                                            cp = cp.tail
+                                        }
+                                        finalCells = List.reverse(typedRev)
+                                    }
+
+                                    if useHeader {
+                                        let rec = rowToDict(headers, finalCells);
+                                        rowsRev = List.cons(rec, rowsRev)
+                                    } else {
+                                        rowsRev = List.cons(finalCells, rowsRev)
+                                    }
+                                    rowCount += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if failed {
+                {
+                    ok: false,
+                    value: null,
+                    rows: null,
+                    headers: null,
+                    rowCount: 0,
+                    colCount: 0,
+                    error: errMsg,
+                    errPos: errPos,
+                    errLine: errLine,
+                    errCol: errCol,
+                    lossy: lossy,
+                }
+            } else {
+                let rows = List.reverse(rowsRev);
+                {
+                    ok: true,
+                    value: rows,
+                    rows: rows,
+                    headers: headers,
+                    rowCount: rowCount,
+                    colCount: expectedCols,
+                    error: "",
+                    errPos: 0,
+                    errLine: 1,
+                    errCol: 1,
+                    lossy: lossy,
+                }
+            }
+        }
+    }
+
+    fn parse(text) {
+        parseWith(text, null)
+    }
+
+    fn parseRecords(text) {
+        parseWith(text, { header: true })
+    }
+
+    // ---------------------------------------------------------------
+    //  Zugriffshilfen
+    // ---------------------------------------------------------------
+    fn unwrapRows(rowsOrParsed) {
+        if rowsOrParsed == null {
+            null
+        } else {
+            if Type.isList(rowsOrParsed) {
+                rowsOrParsed
+            } else {
+                if Type.isArr(rowsOrParsed) {
+                    List.of(rowsOrParsed)
+                } else {
+                    if rowsOrParsed.rows != null {
+                        rowsOrParsed.rows
+                    } else {
+                        rowsOrParsed.value
+                    }
+                }
+            }
+        }
+    }
+
+    fn getOr(rowsOrParsed, rowIdx, col, fallback) {
+        let rows = unwrapRows(rowsOrParsed);
+        let row = List.get(rows, rowIdx);
+        if row == null {
+            fallback
+        } else {
+            if Type.isDict(row) {
+                Dict.getOr(row, str(col), fallback)
+            } else {
+                let rList = toList(row);
+                let cell = List.get(rList, col);
+                if cell == null {
+                    // null koennte auch ein echter Zellwert sein -> Grenze pruefen
+                    if (col >= 0) && (col < List.len(rList)) {
+                        null
+                    } else {
+                        fallback
+                    }
+                } else {
+                    cell
+                }
+            }
+        }
+    }
+
+    fn get(rowsOrParsed, rowIdx, col) {
+        getOr(rowsOrParsed, rowIdx, col, null)
+    }
+
+    fn column(rowsOrParsed, col) {
+        let rows = unwrapRows(rowsOrParsed);
+        let outRev = null;
+        let p = rows;
+        while p != null {
+            let row = p.head;
+            if Type.isDict(row) {
+                outRev = List.cons(Dict.get(row, str(col)), outRev)
+            } else {
+                let rList = toList(row);
+                outRev = List.cons(List.get(rList, col), outRev)
+            }
+            p = p.tail
+        }
+        List.reverse(outRev)
+    }
+
+    // ---------------------------------------------------------------
+    //  Serializer (stringify)
+    // ---------------------------------------------------------------
+    fn needsQuote(s, delimiter) {
+        let need = false;
+        let i = 0;
+        while (i < s.length) && !need {
+            let c = s[i];
+            if (c == delimiter) || (c == "\"") || (c == NL) || (c == CR) {
+                need = true
+            }
+            i += 1
+        }
+        need
+    }
+
+    fn quoteField(s) {
+        let out = "\"";
+        let i = 0;
+        while i < s.length {
+            let c = s[i];
+            if c == "\"" {
+                out += "\"\""
+            } else {
+                out += c
+            }
+            i += 1
+        }
+        out + "\""
+    }
+
+    fn formatCell(v, delimiter, quoted, escapes) {
+        let s = "";
+        if v == null {
+            s = ""
+        } else {
+            if Type.isBool(v) {
+                if v { s = "true" } else { s = "false" }
+            } else {
+                if Type.isNum(v) {
+                    s = Str.num(v)
+                } else {
+                    s = str(v)
+                }
+            }
+        }
+        if escapes { s = encodeEscapes(s) }
+        if quoted && needsQuote(s, delimiter) {
+            quoteField(s)
+        } else {
+            s
+        }
+    }
+
+    fn formatRow(cells, delimiter, quoted, escapes) {
+        let out = "";
+        let p = cells;
+        while p != null {
+            out += formatCell(p.head, delimiter, quoted, escapes)
+            if p.tail != null { out += delimiter }
+            p = p.tail
+        }
+        out
+    }
+
+    fn stringifyWith(rowsOrParsed, opts) {
+        let delimiter = TAB;
+        let quoted = false;
+        let escapes = false;
+        let newline = NL;
+        let headers = null;
+
+        if opts != null {
+            if opts.delimiter != null { delimiter = opts.delimiter }
+            if opts.quoted == true { quoted = true }
+            if opts.escapes == true { escapes = true }
+            if opts.newline != null { newline = opts.newline }
+            if opts.headers != null { headers = toList(opts.headers) }
+        }
+
+        // Wenn ein parse()-Ergebnis uebergeben wurde, dessen headers mitnutzen
+        if (headers == null) && (rowsOrParsed != null) {
+            if !Type.isList(rowsOrParsed) && !Type.isArr(rowsOrParsed) {
+                if rowsOrParsed.headers != null {
+                    headers = rowsOrParsed.headers
+                }
+            }
+        }
+
+        let rows = unwrapRows(rowsOrParsed);
+
+        // Falls erste Zeile ein Dict ist und keine headers angegeben -> Keys ableiten
+        if (headers == null) && (rows != null) {
+            if Type.isDict(rows.head) {
+                headers = Dict.keys(rows.head)
+            }
+        }
+
+        let linesRev = null;
+        if headers != null {
+            linesRev = List.cons(formatRow(headers, delimiter, quoted, escapes), linesRev)
+        }
+
+        let p = rows;
+        while p != null {
+            let row = p.head;
+            if Type.isDict(row) {
+                let cellsRev = null;
+                let hp = headers;
+                while hp != null {
+                    cellsRev = List.cons(Dict.get(row, str(hp.head)), cellsRev)
+                    hp = hp.tail
+                }
+                let cells = List.reverse(cellsRev);
+                linesRev = List.cons(formatRow(cells, delimiter, quoted, escapes), linesRev)
+            } else {
+                let rList = toList(row);
+                linesRev = List.cons(formatRow(rList, delimiter, quoted, escapes), linesRev)
+            }
+            p = p.tail
+        }
+
+        let lines = List.reverse(linesRev);
+        let out = "";
+        let lp = lines;
+        while lp != null {
+            out += lp.head
+            if lp.tail != null { out += newline }
+            lp = lp.tail
+        }
+        out
+    }
+
+    fn stringify(rowsOrParsed) {
+        stringifyWith(rowsOrParsed, null)
+    }
+
+    // ---------------------------------------------------------------
+    //  Kompakte Textdarstellung (wie Toml.toText / Yaml.toText)
+    // ---------------------------------------------------------------
+    fn toText(v) {
+        if v == null {
+            "null"
+        } else {
+            if Type.isBool(v) {
+                if v { "true" } else { "false" }
+            } else {
+                if Type.isNum(v) {
+                    Str.num(v)
+                } else {
+                    if Type.isStr(v) {
+                        "'" + v + "'"
+                    } else {
+                        if Type.isDict(v) {
+                            let out = "{";
+                            let p = v.items;
+                            while p != null {
+                                out += "'" + p.head.key + "':" + toText(p.head.val)
+                                if p.tail != null { out += "," }
+                                p = p.tail
+                            }
+                            out + "}"
+                        } else {
+                            if Type.isList(v) {
+                                let out = "[";
+                                let p = v;
+                                while p != null {
+                                    out += toText(p.head)
+                                    if p.tail != null { out += "," }
+                                    p = p.tail
+                                }
+                                out + "]"
+                            } else {
+                                str(v)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    {
+        parse: parse,
+        parseRecords: parseRecords,
+        parseWith: parseWith,
+        get: get,
+        getOr: getOr,
+        column: column,
+        stringify: stringify,
+        stringifyWith: stringifyWith,
+        toText: toText,
+    }
+}
+const Tsv = flingTsvModule();

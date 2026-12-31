@@ -117,6 +117,58 @@ fling::low_level::execute(vm, R"(
 )");
 ```
 
+## Android NDK embedding
+
+Fling can be added directly to an Android NDK CMake project with
+`add_subdirectory`. Android builds default to a shared `libfling.so`, build
+only the library, and disable the optional curl and DLL/FFI modules because
+the NDK does not provide curl or libffi by default.
+
+In the app module's `CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.16)
+project(jni_native LANGUAGES C CXX)
+
+add_subdirectory(path/to/fling fling)
+
+add_library(jni_native SHARED jni_bridge.cpp)
+target_link_libraries(jni_native PRIVATE fling)
+```
+
+The Android Gradle module should use the CMake file:
+
+```kotlin
+android {
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+}
+```
+
+The C API is available from `cpp/fling.h` and exports `runCodeC(const char*)`,
+returning `true` on success and `false` for null input or a Fling error.
+`jni_bridge.cpp` can call it directly, or use `fling_low_level.hpp` for the
+C++ VM API.
+
+To keep the static Android target instead:
+
+```cmake
+set(FLING_ANDROID_SHARED OFF CACHE BOOL "" FORCE)
+add_subdirectory(path/to/fling fling)
+```
+
+To use the optional curl or DLL/FFI modules on Android, provide matching
+Android-compatible curl/libffi dependencies and configure:
+
+```cmake
+set(FLING_ANDROID_DISABLE_CURL OFF CACHE BOOL "" FORCE)
+set(FLING_ANDROID_DISABLE_FFI OFF CACHE BOOL "" FORCE)
+add_subdirectory(path/to/fling fling)
+```
+
 The complete executable example is at
 [`examples/low_level_std.cpp`](examples/low_level_std.cpp).
 

@@ -7,8 +7,12 @@
 #include "fling.hpp"
 
 // run Fling Code from C
-void runCodeC(const char* code)
+bool runCodeC(const char* code)
 {
-	// Call the C++ function to run the code
-	fling::runCode(std::string(code));
+	if (code == nullptr)
+	{
+		return false;
+	}
+
+	return fling::runCode(std::string(code));
 }

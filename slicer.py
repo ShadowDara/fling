@@ -77,6 +77,8 @@ def main():
     content += format_string("___intern_runner", "flingstd/___intern_runner.fling")
     content += format_string("flingstdtoml", "flingstd/toml.fling")
     content += format_string("flingstdyaml", "flingstd/yaml.fling")
+    content += format_string("flingstdgitignore", "flingstd/gitignore.fling")
+    content += format_string("flingstdtsv", "flingstd/tsv.fling")
 
     if OUTPUT.exists() and OUTPUT.read_text(encoding="utf-8") == content:
         return
